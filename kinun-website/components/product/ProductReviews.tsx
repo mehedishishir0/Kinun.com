@@ -28,7 +28,7 @@ export function ProductReviews({
   return (
     <section
       id="reviews"
-      className="rounded-lg border border-border bg-surface p-5 shadow-card sm:p-6"
+      className="border border-border bg-surface p-5 shadow-card sm:p-6"
     >
       <div className="grid grid-cols-1 gap-6 border-b border-border pb-5 md:grid-cols-[180px_1fr] md:items-center">
         <div className="flex flex-col gap-1">
@@ -46,9 +46,9 @@ export function ProductReviews({
               <span className="w-12 shrink-0 text-on-surface tabular-nums">
                 {row.stars} star
               </span>
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-subtle">
+              <div className="h-2 flex-1 overflow-hidden bg-surface-subtle">
                 <div
-                  className="h-full rounded-full bg-accent"
+                  className="h-full bg-accent"
                   style={{ width: `${row.percentage}%` }}
                 />
               </div>
@@ -68,12 +68,12 @@ export function ProductReviews({
           return (
             <article
               key={review.id}
-              className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-4"
+              className="flex flex-col gap-2.5 border border-border bg-surface p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[12px] font-semibold text-primary ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center text-[12px] font-semibold text-primary ${
                       review.avatarTone === "primary"
                         ? "bg-primary-container"
                         : "bg-accent-container"

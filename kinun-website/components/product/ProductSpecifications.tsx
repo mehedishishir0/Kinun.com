@@ -12,7 +12,7 @@ export function ProductSpecifications({
   specifications,
 }: ProductSpecificationsProps) {
   return (
-    <section className="rounded-lg border border-border bg-surface p-5 shadow-card sm:p-6">
+    <section className="border border-border bg-surface p-5 shadow-card sm:p-6">
       <h2 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-primary sm:text-[22px]">
         Product Description &amp; Specifications
       </h2>
@@ -29,7 +29,7 @@ export function ProductSpecifications({
           </ul>
         </div>
 
-        <dl className="overflow-hidden rounded-lg border border-border bg-background">
+        <dl className="overflow-hidden border border-border bg-background">
           {specifications.map((spec, index) => (
             <div
               key={spec.label}

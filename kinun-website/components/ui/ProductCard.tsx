@@ -9,7 +9,7 @@ interface ProductCardProps {
 
 export function ProductCard({ product, index = 0 }: ProductCardProps) {
   return (
-    <article className="group flex flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover">
+    <article className="group flex flex-col overflow-hidden border border-border bg-surface shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover">
       <Link
         href={product.href}
         className="relative aspect-square w-full overflow-hidden bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"

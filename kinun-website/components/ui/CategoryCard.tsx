@@ -31,7 +31,7 @@ export function CategoryCard({
   return (
     <Link
       href={category.href}
-      className={`group flex flex-col items-center justify-between gap-1.5 rounded-lg px-2.5 pb-2.5 pt-2 transition-all duration-200 ease-out hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${CATEGORY_BG_CLASSES[category.color]} ${
+      className={`group flex flex-col items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-2 transition-all duration-200 ease-out hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${CATEGORY_BG_CLASSES[category.color]} ${
         isExiting
           ? "translate-y-2 scale-95 opacity-0"
           : isEntering

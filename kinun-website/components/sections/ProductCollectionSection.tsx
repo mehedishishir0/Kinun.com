@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductCardSkeleton } from "@/components/ui/ProductCardSkeleton";
@@ -114,30 +116,40 @@ export function ProductCollectionSection() {
   return (
     <section id="collections">
       <Container className="py-10 md:py-12">
-        <div
-          role="tablist"
-          aria-label="Product collections"
-          className="no-scrollbar flex items-center gap-2 overflow-x-auto"
-        >
-          {COLLECTION_TABS.map((tab) => {
-            const isActive = tab.key === activeTab;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => handleTabChange(tab.key)}
-                className={`shrink-0 cursor-pointer whitespace-nowrap rounded-lg border px-4 py-2 text-[14px] font-medium leading-5 transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  isActive
-                    ? "border-primary bg-primary text-on-primary"
-                    : "border-border bg-surface text-on-surface hover:border-primary"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center justify-between gap-4">
+          <div
+            role="tablist"
+            aria-label="Product collections"
+            className="no-scrollbar flex min-w-0 items-center gap-2 overflow-x-auto"
+          >
+            {COLLECTION_TABS.map((tab) => {
+              const isActive = tab.key === activeTab;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleTabChange(tab.key)}
+                  className={`shrink-0 cursor-pointer whitespace-nowrap border px-4 py-2 text-[14px] font-medium leading-5 transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    isActive
+                      ? "border-primary bg-primary text-on-primary"
+                      : "border-border bg-surface text-on-surface hover:border-primary"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <Link
+            href="/products"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-primary transition-colors duration-150 ease-out hover:text-accent"
+          >
+            <span>View All</span>
+            <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </Link>
         </div>
 
         <div

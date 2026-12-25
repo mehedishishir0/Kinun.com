@@ -1,0 +1,177 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Check, Eye, EyeOff } from "lucide-react";
+import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
+
+function isValidEmailOrPhone(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return true;
+  const digits = trimmed.replace(/[^\d]/g, "");
+  return digits.length >= 10 && digits.length <= 14;
+}
+
+export function LoginForm() {
+  const router = useRouter();
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+
+    if (!isValidEmailOrPhone(identifier)) {
+      setError("Please enter a valid email address or mobile number.");
+      return;
+    }
+    if (password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    window.setTimeout(() => {
+      setIsSubmitting(false);
+      setIsSuccess(true);
+      window.setTimeout(() => {
+        router.push("/");
+      }, 900);
+    }, 500);
+  };
+
+  const handleSocialSignIn = () => {
+    setError(null);
+    setIsSuccess(true);
+    window.setTimeout(() => {
+      router.push("/");
+    }, 800);
+  };
+
+  return (
+    <div className="flex flex-col gap-7">
+      <div className="flex flex-col gap-2">
+        <div className="mb-1 h-[2px] w-10 bg-accent" aria-hidden="true" />
+        <h1 className="text-[32px] font-semibold leading-[1.15] tracking-[-0.025em] text-primary sm:text-[38px]">
+          Welcome Back
+        </h1>
+        {/* <p className="text-[15px] leading-6 text-on-surface-muted">
+          Sign in with your email or mobile number.
+        </p> */}
+      </div>
+
+      {isSuccess ? (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 border border-success/20 bg-success-container px-4 py-3.5 text-[14px] font-medium text-success-text"
+        >
+          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Signed in successfully. Redirecting...</span>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
+          {error && (
+            <div
+              role="alert"
+              className="border border-error/20 bg-error-container px-3.5 py-2.5 text-[13px] font-medium text-error-text"
+            >
+              {error}
+            </div>
+          )}
+
+          {/* Email or Mobile Number */}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="login-identifier"
+              className="text-[13px] font-medium text-primary"
+            >
+              Email or Mobile Number
+            </label>
+            <input
+              id="login-identifier"
+              type="text"
+              autoComplete="username"
+              value={identifier}
+              onChange={(event) => {
+                setIdentifier(event.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Enter email or phone number"
+              className="h-12 w-full border border-border-strong bg-surface px-4 text-[14px] text-on-surface placeholder:text-on-surface-muted transition-colors duration-150 ease-out focus:border-primary focus:outline-none"
+            />
+          </div>
+
+          {/* Password */}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="login-password"
+              className="text-[13px] font-medium text-primary"
+            >
+              Password
+            </label>
+            <div className="flex h-12 items-center border border-border-strong bg-surface px-4 transition-colors duration-150 ease-out focus-within:border-primary">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="••••••••"
+                className="h-full min-w-0 flex-1 bg-transparent pr-2 text-[14px] text-on-surface placeholder:text-on-surface-muted focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="cursor-pointer text-on-surface-muted transition-colors duration-150 ease-out hover:text-primary"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <Link
+                href="/register"
+                className="text-[13px] font-medium text-primary underline underline-offset-4 transition-colors duration-150 ease-out hover:text-accent"
+              >
+                Create account
+              </Link>
+
+              <Link
+                href="/forgot-password"
+                className="text-[13px] font-medium text-on-surface-muted underline underline-offset-4 transition-colors duration-150 ease-out hover:text-primary"
+              >
+                Forgot password?
+              </Link>
+            </div>
+          </div>
+
+          {/* Primary Sign In Button */}
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="mt-1 inline-flex h-12 w-full cursor-pointer items-center justify-center bg-primary px-4 text-[14px] font-semibold text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            {isSubmitting ? "Signing in..." : "Sign In"}
+          </button>
+
+          {/* Social Sign In Buttons */}
+          <SocialAuthButtons mode="signin" onClick={handleSocialSignIn} />
+        </form>
+      )}
+    </div>
+  );
+}

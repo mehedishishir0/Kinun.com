@@ -9,11 +9,11 @@ export function FlashDealsSection() {
   return (
     <section id="flash-deals">
       <Container>
-      <div className="rounded-lg border border-border bg-surface p-4 shadow-card sm:p-6">
+      <div className="border border-border bg-surface p-4 shadow-card sm:p-6">
         <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <div className="flex items-center gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-container text-on-accent-container">
+              <span className="flex h-9 w-9 items-center justify-center bg-accent-container text-on-accent-container">
                 <Zap className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
               </span>
               <h2 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-primary md:text-[26px] md:leading-8">

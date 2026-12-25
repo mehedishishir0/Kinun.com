@@ -22,13 +22,13 @@ export function WhyShopSection() {
   return (
     <section aria-label="Why shop with us">
       <Container>
-      <div className="rounded-lg border border-border bg-surface p-5 shadow-card md:p-6">
+      <div className="border border-border bg-surface p-5 shadow-card md:p-6">
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5">
           {WHY_SHOP_FEATURES.map((feature) => {
             const Icon = FEATURE_ICONS[feature.icon];
             return (
               <div key={feature.id} className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-container text-primary">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-primary-container text-primary">
                   <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <div className="flex flex-col gap-1">

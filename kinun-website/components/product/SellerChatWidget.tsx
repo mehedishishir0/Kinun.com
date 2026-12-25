@@ -62,7 +62,7 @@ export function SellerChatWidget({
         type="button"
         onClick={onToggle}
         aria-label={`Open chat with ${seller.name}`}
-        className="fixed bottom-4 right-4 z-40 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-[13px] font-semibold text-on-primary shadow-card-hover transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="fixed bottom-4 right-4 z-40 inline-flex cursor-pointer items-center gap-2 bg-primary px-4 py-2.5 text-[13px] font-semibold text-on-primary shadow-card-hover transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <MessageSquare className="h-4 w-4" aria-hidden="true" />
         <span>Chat with Seller</span>
@@ -73,13 +73,13 @@ export function SellerChatWidget({
   return (
     <aside
       aria-label={`Direct chat with ${seller.name}`}
-      className="fixed bottom-4 right-4 z-40 flex w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-card-hover"
+      className="fixed bottom-4 right-4 z-40 flex w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden border border-border bg-surface shadow-card-hover"
     >
       <div className="flex items-center justify-between gap-3 bg-primary px-4 py-3 text-on-primary">
         <div className="flex items-center gap-2.5">
-          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface text-[13px] font-semibold text-primary">
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center bg-surface text-[13px] font-semibold text-primary">
             {seller.initials}
-            <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-success" />
+            <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 border-2 border-primary bg-success" />
           </span>
           <div className="flex flex-col">
             <span className="text-[14px] font-semibold leading-5">
@@ -95,7 +95,7 @@ export function SellerChatWidget({
           type="button"
           onClick={onToggle}
           aria-label="Minimize seller chat"
-          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-on-primary/80 transition-colors hover:bg-primary-hover hover:text-on-primary"
+          className="flex h-7 w-7 cursor-pointer items-center justify-center text-on-primary/80 transition-colors hover:bg-primary-hover hover:text-on-primary"
         >
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -110,7 +110,7 @@ export function SellerChatWidget({
             }`}
           >
             <p
-              className={`max-w-[85%] rounded-lg px-3 py-2 text-[13px] leading-[18px] ${
+              className={`max-w-[85%] px-3 py-2 text-[13px] leading-[18px] ${
                 msg.sender === "buyer"
                   ? "bg-primary text-on-primary"
                   : "border border-border bg-surface text-on-surface"
@@ -132,7 +132,7 @@ export function SellerChatWidget({
         <button
           type="button"
           aria-label="Attach image"
-          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-on-surface-muted hover:bg-surface-subtle hover:text-primary"
+          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center text-on-surface-muted hover:bg-surface-subtle hover:text-primary"
         >
           <Paperclip className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -142,12 +142,12 @@ export function SellerChatWidget({
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Message seller..."
           aria-label="Message seller"
-          className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          className="h-8 min-w-0 flex-1 border border-border bg-background px-3 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
         />
         <button
           type="submit"
           aria-label="Send message"
-          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-primary text-on-primary transition-colors hover:bg-primary-hover"
+          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center bg-primary text-on-primary transition-colors hover:bg-primary-hover"
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

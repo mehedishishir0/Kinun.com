@@ -1,30 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { HERO_SLIDES, SIDE_PROMO_BANNERS } from "@/data/home";
 
-const AUTO_SLIDE_MS = 5000;
+const AUTO_SLIDE_MS = 4500;
+const DRAG_THRESHOLD_PX = 50;
+const CLICK_CANCEL_PX = 8;
 
 export function HeroSection() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragOffset, setDragOffset] = useState(0);
 
-  const handlePrev = () => {
-    setActiveIndex(
-      (prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length
-    );
-  };
+  const startXRef = useRef<number | null>(null);
+  const dragOffsetRef = useRef(0);
+  const didDragRef = useRef(false);
 
-  const handleNext = () => {
-    setActiveIndex((prev) => (prev + 1) % HERO_SLIDES.length);
-  };
+  const slideCount = HERO_SLIDES.length;
 
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || isDragging) return;
     if (
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -33,13 +32,70 @@ export function HeroSection() {
     }
 
     const id = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+      setActiveIndex((prev) => (prev + 1) % slideCount);
     }, AUTO_SLIDE_MS);
 
     return () => window.clearInterval(id);
-  }, [isPaused]);
+  }, [isPaused, isDragging, slideCount]);
 
-  const activeSlide = HERO_SLIDES[activeIndex];
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("[role='tablist']")) return;
+
+    startXRef.current = event.clientX;
+    dragOffsetRef.current = 0;
+    didDragRef.current = false;
+    setIsDragging(true);
+    setDragOffset(0);
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (startXRef.current === null) return;
+    const deltaX = event.clientX - startXRef.current;
+
+    if (Math.abs(deltaX) > CLICK_CANCEL_PX && !didDragRef.current) {
+      didDragRef.current = true;
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+    }
+
+    // Add gentle resistance at the first and last slide edges
+    const isPullingPastStart = activeIndex === 0 && deltaX > 0;
+    const isPullingPastEnd = activeIndex === slideCount - 1 && deltaX < 0;
+    const adjustedDelta =
+      isPullingPastStart || isPullingPastEnd ? deltaX * 0.35 : deltaX;
+
+    dragOffsetRef.current = adjustedDelta;
+    setDragOffset(adjustedDelta);
+  };
+
+  const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (startXRef.current === null) return;
+    const delta = dragOffsetRef.current;
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    if (delta <= -DRAG_THRESHOLD_PX) {
+      setActiveIndex((prev) => (prev + 1) % slideCount);
+    } else if (delta >= DRAG_THRESHOLD_PX) {
+      setActiveIndex((prev) => (prev - 1 + slideCount) % slideCount);
+    }
+
+    startXRef.current = null;
+    dragOffsetRef.current = 0;
+    setDragOffset(0);
+    setIsDragging(false);
+  };
+
+  const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (didDragRef.current) {
+      event.preventDefault();
+      didDragRef.current = false;
+    }
+  };
 
   return (
     <section aria-label="Featured promotions">
@@ -48,57 +104,47 @@ export function HeroSection() {
           <div
             onMouseEnter={() => setIsPaused(true)}
             onMouseLeave={() => setIsPaused(false)}
-            className="relative aspect-[16/9] w-full overflow-hidden rounded-lg border border-border bg-surface-subtle lg:aspect-auto lg:h-[460px]"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            className={`relative aspect-[16/9] w-full touch-pan-y select-none overflow-hidden border border-border bg-surface-subtle lg:aspect-auto lg:h-[460px] ${
+              isDragging ? "cursor-grabbing" : "cursor-grab"
+            }`}
           >
-            <Link
-              href={activeSlide.href}
-              aria-label={activeSlide.alt}
-              className="relative block h-full w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+            <div
+              className={`flex h-full w-full ${
+                isDragging
+                  ? "transition-none"
+                  : "transition-transform duration-500 ease-enter"
+              }`}
+              style={{
+                transform: `translate3d(calc(-${activeIndex * 100}% + ${dragOffset}px), 0, 0)`,
+              }}
             >
-              {HERO_SLIDES.map((slide, index) => {
-                const isActive = index === activeIndex;
-                return (
+              {HERO_SLIDES.map((slide, index) => (
+                <Link
+                  key={slide.id}
+                  href={slide.href}
+                  draggable={false}
+                  onClick={handleLinkClick}
+                  aria-label={slide.alt}
+                  tabIndex={index === activeIndex ? 0 : -1}
+                  className="relative block h-full w-full shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                >
                   <Image
-                    key={slide.id}
                     src={slide.image}
                     alt={slide.alt}
                     fill
+                    draggable={false}
                     priority={index === 0}
                     quality={90}
                     sizes="(max-width: 1023px) 100vw, 66vw"
-                    className={`object-cover transition-opacity duration-700 ease-enter ${
-                      isActive ? "opacity-100" : "pointer-events-none opacity-0"
-                    }`}
+                    className="pointer-events-none object-cover"
                   />
-                );
-              })}
-            </Link>
-
-            <button
-              type="button"
-              onClick={handlePrev}
-              aria-label="Previous banner"
-              className="absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg bg-surface/90 text-primary shadow-card transition-colors duration-150 ease-out hover:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <ChevronLeft
-                className="h-5 w-5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label="Next banner"
-              className="absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg bg-surface/90 text-primary shadow-card transition-colors duration-150 ease-out hover:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <ChevronRight
-                className="h-5 w-5"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            </button>
+                </Link>
+              ))}
+            </div>
 
             <div
               className="absolute bottom-4 left-4 z-10 flex items-center gap-2"
@@ -115,7 +161,7 @@ export function HeroSection() {
                     aria-selected={isActive}
                     aria-label={slide.label}
                     onClick={() => setActiveIndex(index)}
-                    className={`h-2 cursor-pointer rounded-full transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-on-primary ${
+                    className={`h-2 cursor-pointer transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-on-primary ${
                       isActive
                         ? "w-6 bg-accent"
                         : "w-2 bg-surface/70 hover:bg-surface"
@@ -132,7 +178,7 @@ export function HeroSection() {
                 key={banner.id}
                 href={banner.href}
                 aria-label={banner.alt}
-                className="group relative block aspect-[16/9] w-full overflow-hidden rounded-lg border border-border bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary lg:aspect-auto lg:h-full"
+                className="group relative block aspect-[16/9] w-full overflow-hidden border border-border bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary lg:aspect-auto lg:h-full"
               >
                 <Image
                   src={banner.image}

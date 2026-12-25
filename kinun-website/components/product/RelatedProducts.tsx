@@ -18,11 +18,11 @@ export function RelatedProducts({ sellerName, products }: RelatedProductsProps) 
         {products.map((item) => (
           <article
             key={item.slug}
-            className="group flex flex-col overflow-hidden rounded-lg border border-border bg-surface p-3 shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover"
+            className="group flex flex-col overflow-hidden border border-border bg-surface p-3 shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover"
           >
             <Link
               href={`/products/${item.slug}`}
-              className="relative aspect-square w-full overflow-hidden rounded-lg bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="relative aspect-square w-full overflow-hidden bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Image
                 src={item.images[0].src}

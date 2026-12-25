@@ -15,7 +15,7 @@ export function PopularBrandsSection() {
           <Link
             key={brand.id}
             href={brand.href}
-            className="flex h-14 items-center justify-center rounded-lg border border-border bg-surface px-3 text-[15px] font-semibold leading-[22px] tracking-[0.04em] text-primary shadow-card transition-colors duration-150 ease-out hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="flex h-14 items-center justify-center border border-border bg-surface px-3 text-[15px] font-semibold leading-[22px] tracking-[0.04em] text-primary shadow-card transition-colors duration-150 ease-out hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {brand.name}
           </Link>

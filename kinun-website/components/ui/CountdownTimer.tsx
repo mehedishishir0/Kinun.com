@@ -36,19 +36,19 @@ export function CountdownTimer({
         Ends in
       </span>
       <div className="inline-flex items-center gap-1 tabular-nums">
-        <span className="inline-flex h-6 min-w-8 items-center justify-center rounded-md bg-primary px-2 text-[12px] font-semibold leading-4 text-on-primary">
+        <span className="inline-flex h-6 min-w-8 items-center justify-center bg-primary px-2 text-[12px] font-semibold leading-4 text-on-primary">
           {formatSegment(hours)}
         </span>
         <span className="text-[12px] font-semibold text-primary" aria-hidden="true">
           :
         </span>
-        <span className="inline-flex h-6 min-w-8 items-center justify-center rounded-md bg-primary px-2 text-[12px] font-semibold leading-4 text-on-primary">
+        <span className="inline-flex h-6 min-w-8 items-center justify-center bg-primary px-2 text-[12px] font-semibold leading-4 text-on-primary">
           {formatSegment(minutes)}
         </span>
         <span className="text-[12px] font-semibold text-primary" aria-hidden="true">
           :
         </span>
-        <span className="inline-flex h-6 min-w-8 items-center justify-center rounded-md bg-primary px-2 text-[12px] font-semibold leading-4 text-on-primary">
+        <span className="inline-flex h-6 min-w-8 items-center justify-center bg-primary px-2 text-[12px] font-semibold leading-4 text-on-primary">
           {formatSegment(seconds)}
         </span>
       </div>

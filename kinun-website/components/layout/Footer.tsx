@@ -18,7 +18,7 @@ export function Footer() {
               <Link
                 href="#instagram"
                 aria-label="Instagram"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-on-surface-muted transition-colors duration-150 ease-out hover:border-primary hover:text-primary"
+                className="flex h-9 w-9 items-center justify-center border border-border text-on-surface-muted transition-colors duration-150 ease-out hover:border-primary hover:text-primary"
               >
                 <svg
                   className="h-4 w-4"
@@ -38,7 +38,7 @@ export function Footer() {
               <Link
                 href="#twitter"
                 aria-label="Twitter"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-on-surface-muted transition-colors duration-150 ease-out hover:border-primary hover:text-primary"
+                className="flex h-9 w-9 items-center justify-center border border-border text-on-surface-muted transition-colors duration-150 ease-out hover:border-primary hover:text-primary"
               >
                 <svg
                   className="h-4 w-4"
@@ -56,7 +56,7 @@ export function Footer() {
               <Link
                 href="#youtube"
                 aria-label="YouTube"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-on-surface-muted transition-colors duration-150 ease-out hover:border-primary hover:text-primary"
+                className="flex h-9 w-9 items-center justify-center border border-border text-on-surface-muted transition-colors duration-150 ease-out hover:border-primary hover:text-primary"
               >
                 <svg
                   className="h-4 w-4"
@@ -103,7 +103,7 @@ export function Footer() {
               {PAYMENT_METHODS.map((method) => (
                 <li
                   key={method}
-                  className="rounded-lg border border-border bg-background px-2.5 py-1 text-[12px] font-medium leading-4 tracking-[0.2px] text-on-surface-muted"
+                  className="border border-border bg-background px-2.5 py-1 text-[12px] font-medium leading-4 tracking-[0.2px] text-on-surface-muted"
                 >
                   {method}
                 </li>

@@ -78,7 +78,7 @@ export function ProductImageCycler({
           {images.map((src, index) => (
             <span
               key={`${src}-dot-${index}`}
-              className={`h-1.5 rounded-full transition-all duration-300 ${
+              className={`h-1.5 transition-all duration-300 ${
                 index === activeIndex
                   ? "w-3.5 bg-primary"
                   : "w-1.5 bg-surface/80"

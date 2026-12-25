@@ -10,7 +10,7 @@ interface FlashDealCardProps {
 
 export function FlashDealCard({ product, index = 0 }: FlashDealCardProps) {
   return (
-    <article className="group flex flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover">
+    <article className="group flex flex-col overflow-hidden border border-border bg-surface shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover">
       <Link
         href={product.href}
         className="relative aspect-square w-full overflow-hidden bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
@@ -20,7 +20,7 @@ export function FlashDealCard({ product, index = 0 }: FlashDealCardProps) {
           alt={product.title}
           staggerIndex={index}
         />
-        <span className="pointer-events-none absolute left-3 top-3 rounded-lg bg-error-container px-2 py-1 text-[12px] font-semibold leading-4 tracking-[0.25px] text-error-text tabular-nums">
+        <span className="pointer-events-none absolute left-3 top-3 bg-error-container px-2 py-1 text-[12px] font-semibold leading-4 tracking-[0.25px] text-error-text tabular-nums">
           {product.discountLabel}
         </span>
       </Link>
@@ -57,7 +57,7 @@ export function FlashDealCard({ product, index = 0 }: FlashDealCardProps) {
 
         <button
           type="button"
-          className="mt-auto inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-primary px-2 text-[12px] font-semibold leading-4 tracking-[0.25px] text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
+          className="mt-auto inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 bg-primary px-2 text-[12px] font-semibold leading-4 tracking-[0.25px] text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
         >
           <ShoppingCart className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           <span>Add to Cart</span>

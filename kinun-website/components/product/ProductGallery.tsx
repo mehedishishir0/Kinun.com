@@ -67,7 +67,7 @@ export function ProductGallery({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-border bg-surface">
+      <div className="relative aspect-square w-full overflow-hidden border border-border bg-surface">
         {isVideoActive ? (
           <video
             key={videoUrl}
@@ -112,7 +112,7 @@ export function ProductGallery({
           </div>
         )}
 
-        <span className="pointer-events-none absolute left-3 top-3 rounded-lg bg-error-container px-2.5 py-1 text-[12px] font-semibold leading-4 tracking-[0.25px] text-error-text tabular-nums">
+        <span className="pointer-events-none absolute left-3 top-3 bg-error-container px-2.5 py-1 text-[12px] font-semibold leading-4 tracking-[0.25px] text-error-text tabular-nums">
           {discountBadge}
         </span>
 
@@ -121,7 +121,7 @@ export function ProductGallery({
             type="button"
             onClick={openLightbox}
             aria-label="Zoom product image"
-            className="absolute bottom-3 right-3 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-primary shadow-card transition-colors duration-150 ease-out hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="absolute bottom-3 right-3 flex h-10 w-10 cursor-pointer items-center justify-center border border-border bg-surface text-primary shadow-card transition-colors duration-150 ease-out hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <ZoomIn className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -141,7 +141,7 @@ export function ProductGallery({
               }}
               aria-label={`View image ${index + 1}`}
               aria-pressed={isSelected}
-              className={`relative aspect-square w-full cursor-pointer overflow-hidden rounded-lg bg-surface transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              className={`relative aspect-square w-full cursor-pointer overflow-hidden bg-surface transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 isSelected
                   ? "border-2 border-primary"
                   : "border border-border hover:border-primary"
@@ -163,7 +163,7 @@ export function ProductGallery({
           onClick={() => setIsVideoActive(true)}
           aria-label="Play product video"
           aria-pressed={isVideoActive}
-          className={`flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-lg bg-surface-subtle text-primary transition-colors duration-150 ease-out hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+          className={`flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 bg-surface-subtle text-primary transition-colors duration-150 ease-out hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
             isVideoActive
               ? "border-2 border-primary"
               : "border border-border hover:border-primary"
@@ -186,7 +186,7 @@ export function ProductGallery({
           }}
         >
           <div
-            className="relative flex h-[78vh] w-full max-w-[900px] items-center justify-center overflow-hidden rounded-lg bg-surface"
+            className="relative flex h-[78vh] w-full max-w-[900px] items-center justify-center overflow-hidden bg-surface"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative h-full w-full overflow-auto">
@@ -212,7 +212,7 @@ export function ProductGallery({
                 )
               }
               aria-label="Previous image"
-              className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-primary hover:bg-surface-subtle"
+              className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:bg-surface-subtle"
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -223,21 +223,21 @@ export function ProductGallery({
                 setSelectedIndex((prev) => (prev + 1) % images.length)
               }
               aria-label="Next image"
-              className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-primary hover:bg-surface-subtle"
+              className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:bg-surface-subtle"
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
 
           <div
-            className="mt-4 flex items-center gap-2 rounded-lg bg-surface p-2 shadow-card"
+            className="mt-4 flex items-center gap-2 bg-surface p-2 shadow-card"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setLightboxZoom((z) => Math.max(1, z - 0.5))}
               aria-label="Zoom out"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border text-primary hover:bg-surface-subtle"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center border border-border text-primary hover:bg-surface-subtle"
             >
               <ZoomOut className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -248,7 +248,7 @@ export function ProductGallery({
               type="button"
               onClick={() => setLightboxZoom((z) => Math.min(3, z + 0.5))}
               aria-label="Zoom in"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border text-primary hover:bg-surface-subtle"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center border border-border text-primary hover:bg-surface-subtle"
             >
               <ZoomIn className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -259,7 +259,7 @@ export function ProductGallery({
                 setLightboxZoom(1);
               }}
               aria-label="Close zoom view"
-              className="ml-2 flex h-9 cursor-pointer items-center gap-1 rounded-lg bg-primary px-3 text-[13px] font-medium text-on-primary hover:bg-primary-hover"
+              className="ml-2 flex h-9 cursor-pointer items-center gap-1 bg-primary px-3 text-[13px] font-medium text-on-primary hover:bg-primary-hover"
             >
               <X className="h-4 w-4" aria-hidden="true" />
               <span>Close</span>

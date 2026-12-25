@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, Heart, Minus, Plus, ShoppingCart, Star } from "lucide-react";
+import { useCart } from "@/components/cart/CartContext";
 import type { ProductDetail } from "@/types/marketplace";
 
 interface ProductInfoCardProps {
@@ -10,24 +12,48 @@ interface ProductInfoCardProps {
 }
 
 export function ProductInfoCard({ product }: ProductInfoCardProps) {
+  const router = useRouter();
+  const { addItem, savedSlugs, toggleWishlist } = useCart();
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>(
     () =>
       Object.fromEntries(product.variants.map((variant) => [variant.name, 0]))
   );
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
-  const [wishlisted, setWishlisted] = useState(false);
+  const wishlisted = savedSlugs.includes(product.slug);
+
+  const getSelectedVariantLabels = () =>
+    Object.fromEntries(
+      product.variants.map((variant) => {
+        const option = variant.options[selectedOptions[variant.name] ?? 0];
+        return [variant.name, option?.displayLabel ?? option?.label ?? ""];
+      })
+    );
 
   const handleAddToCart = () => {
+    addItem({
+      product,
+      variants: getSelectedVariantLabels(),
+      quantity,
+    });
     setAddedToCart(true);
     window.setTimeout(() => setAddedToCart(false), 1800);
   };
 
+  const handleBuyNow = () => {
+    addItem({
+      product,
+      variants: getSelectedVariantLabels(),
+      quantity,
+    });
+    router.push("/cart");
+  };
+
   return (
-    <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5 shadow-card sm:p-6">
+    <div className="flex flex-col gap-4 border border-border bg-surface p-5 shadow-card sm:p-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-lg bg-success-container px-2.5 py-0.5 text-[12px] font-semibold leading-4 text-success-text tabular-nums">
+          <span className="bg-success-container px-2.5 py-0.5 text-[12px] font-semibold leading-4 text-success-text tabular-nums">
             In Stock &middot; {product.stockCount} units left
           </span>
           <span className="text-[13px] text-on-surface-muted tabular-nums">
@@ -68,7 +94,7 @@ export function ProductInfoCard({ product }: ProductInfoCardProps) {
         <span className="text-[15px] font-normal text-on-surface-muted line-through">
           {product.originalPrice}
         </span>
-        <span className="rounded-lg bg-error-container px-2 py-0.5 text-[12px] font-semibold leading-4 text-error-text">
+        <span className="bg-error-container px-2 py-0.5 text-[12px] font-semibold leading-4 text-error-text">
           Save {product.savings}
         </span>
       </div>
@@ -99,7 +125,7 @@ export function ProductInfoCard({ product }: ProductInfoCardProps) {
                         }))
                       }
                       aria-pressed={isActive}
-                      className={`cursor-pointer rounded-lg px-3 py-1.5 text-[13px] font-medium leading-4 transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                      className={`cursor-pointer px-3 py-1.5 text-[13px] font-medium leading-4 transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                         isActive
                           ? "border-2 border-primary bg-surface text-primary"
                           : "border border-border bg-surface text-on-surface hover:border-primary"
@@ -118,7 +144,7 @@ export function ProductInfoCard({ product }: ProductInfoCardProps) {
       <div className="flex flex-col gap-3 pt-2">
         <div className="flex items-center gap-3">
           <span className="text-[13px] font-medium text-primary">Quantity</span>
-          <div className="inline-flex h-[38px] items-center rounded-lg border border-border bg-surface">
+          <div className="inline-flex h-[38px] items-center border border-border bg-surface">
             <button
               type="button"
               onClick={() => setQuantity((q) => Math.max(1, q - 1))}
@@ -147,7 +173,7 @@ export function ProductInfoCard({ product }: ProductInfoCardProps) {
           <button
             type="button"
             onClick={handleAddToCart}
-            className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 text-[14px] font-semibold text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 bg-primary px-4 text-[14px] font-semibold text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {addedToCart ? (
               <>
@@ -162,19 +188,20 @@ export function ProductInfoCard({ product }: ProductInfoCardProps) {
             )}
           </button>
 
-          <Link
-            href="#checkout"
-            className="inline-flex h-11 items-center justify-center rounded-lg bg-accent px-4 text-[14px] font-semibold text-on-accent transition-opacity duration-150 ease-out hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          <button
+            type="button"
+            onClick={handleBuyNow}
+            className="inline-flex h-11 cursor-pointer items-center justify-center bg-accent px-4 text-[14px] font-semibold text-on-accent transition-opacity duration-150 ease-out hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Buy Now
-          </Link>
+          </button>
         </div>
 
         <button
           type="button"
-          onClick={() => setWishlisted((prev) => !prev)}
+          onClick={() => toggleWishlist(product.slug)}
           aria-pressed={wishlisted}
-          className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-4 text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 border border-border bg-surface px-4 text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Heart
             className={`h-4 w-4 ${wishlisted ? "fill-error text-error" : ""}`}
