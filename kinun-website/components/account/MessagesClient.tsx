@@ -53,17 +53,17 @@ export function MessagesClient() {
         Messages
       </h1>
 
-      <section className="grid min-h-[540px] w-full grid-cols-1 overflow-hidden border border-border bg-surface shadow-card md:grid-cols-[300px_minmax(0,1fr)]">
+      <section className="grid h-[calc(100vh-210px)] min-h-[520px] w-full grid-cols-1 overflow-hidden border border-border bg-surface shadow-card md:grid-cols-[300px_minmax(0,1fr)]">
         {/* Conversation List */}
         <div
-          className={`flex flex-col border-border md:border-r ${
+          className={`flex min-h-0 flex-col border-border md:border-r ${
             mobileShowChat ? "hidden md:flex" : "flex"
           }`}
         >
-          <div className="border-b border-border px-4 py-3 text-[12px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+          <div className="shrink-0 border-b border-border px-4 py-3 text-[12px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
             Inbox
           </div>
-          <ul className="divide-y divide-border">
+          <ul className="flex-1 divide-y divide-border overflow-y-auto">
             {threads.map((thread) => {
               const isActive = thread.id === activeThread?.id;
               const lastMsg = thread.messages[thread.messages.length - 1];
@@ -107,7 +107,7 @@ export function MessagesClient() {
         {/* Active Chat Thread */}
         {activeThread && (
           <div
-            className={`flex flex-col ${
+            className={`flex min-h-0 flex-col ${
               mobileShowChat ? "flex" : "hidden md:flex"
             }`}
           >

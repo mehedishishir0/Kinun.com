@@ -4,16 +4,19 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3,
+  Bell,
+  Crown,
+  ImagePlus,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Menu,
   MessageSquare,
   Package,
   Settings,
   ShoppingCart,
-  Users,
-  Wallet,
+  Star,
+  Store,
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -22,10 +25,13 @@ const SELLER_NAV = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "Products", href: "/products", icon: Package },
   { label: "Orders", href: "/orders", icon: ShoppingCart },
-  { label: "Customers", href: "/customers", icon: Users },
-  { label: "Analytics", href: "/analytics", icon: BarChart3 },
+  { label: "Reviews", href: "/reviews", icon: Star },
   { label: "Messages", href: "/messages", icon: MessageSquare },
-  { label: "Payouts", href: "/payouts", icon: Wallet },
+  { label: "Notifications", href: "/notifications", icon: Bell },
+  { label: "Hero Ads", href: "/hero-ads", icon: ImagePlus },
+  { label: "Subscription", href: "/subscription", icon: Crown },
+  { label: "Profile", href: "/profile", icon: Store },
+  { label: "Help", href: "/help", icon: LifeBuoy },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -84,8 +90,13 @@ export function SellerShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const activeNav = SELLER_NAV.find((item) => item.href === pathname);
-  const pageTitle = activeNav?.label ?? "Seller Dashboard";
+  const activeNav = SELLER_NAV.find((item) =>
+    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
+  );
+  const pageTitle =
+    pathname === "/products/new"
+      ? "Add Product"
+      : activeNav?.label ?? "Seller Dashboard";
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -143,7 +154,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
           </div>
 
           <Link
-            href="/settings"
+            href="/profile"
             className="flex items-center gap-2.5 transition-opacity hover:opacity-85"
           >
             <span className="flex h-9 w-9 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">

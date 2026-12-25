@@ -21,10 +21,11 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 const STATUS_CLASSES: Record<SellerOrderStatus, string> = {
-  Pending: "bg-accent-container text-on-accent-container",
+  Pending: "bg-surface-subtle text-on-surface-muted",
   Processing: "bg-primary-container text-primary",
-  Shipped: "bg-primary-container text-primary",
-  Delivered: "bg-success-container text-success-text",
+  "Handed to Delivery": "bg-accent-container text-on-accent-container",
+  Completed: "bg-success-container text-success-text",
+  Cancelled: "bg-error-container text-error-text",
 };
 
 const STATS = [
@@ -93,12 +94,6 @@ export function SellerOverviewClient() {
           <h2 className="text-[16px] font-semibold text-primary">
             Revenue Overview (6M)
           </h2>
-          <Link
-            href="/analytics"
-            className="text-[13px] font-medium text-primary underline underline-offset-4 hover:text-accent"
-          >
-            View Analytics
-          </Link>
         </div>
 
         <ChartContainer config={chartConfig} className="h-[280px] w-full">

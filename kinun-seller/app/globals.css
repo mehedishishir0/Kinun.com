@@ -112,3 +112,25 @@ body {
     radial-gradient(680px circle at 86% 14%, color-mix(in srgb, var(--color-primary-container) 55%, transparent), transparent 62%),
     linear-gradient(135deg, var(--color-surface) 0%, var(--color-background) 52%, var(--color-surface-subtle) 100%);
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-invoice,
+  #printable-invoice * {
+    visibility: visible;
+  }
+
+  #printable-invoice {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 32px;
+    border: none !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+}
