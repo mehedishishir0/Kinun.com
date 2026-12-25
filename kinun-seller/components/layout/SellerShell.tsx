@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Star,
   Store,
+  Tag,
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -26,6 +27,7 @@ const SELLER_NAV = [
   { label: "Products", href: "/products", icon: Package },
   { label: "Orders", href: "/orders", icon: ShoppingCart },
   { label: "Reviews", href: "/reviews", icon: Star },
+  { label: "Promo Codes", href: "/promo-codes", icon: Tag },
   { label: "Messages", href: "/messages", icon: MessageSquare },
   { label: "Notifications", href: "/notifications", icon: Bell },
   { label: "Hero Ads", href: "/hero-ads", icon: ImagePlus },
