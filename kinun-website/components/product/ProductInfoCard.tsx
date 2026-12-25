@@ -1,0 +1,189 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Check, Heart, Minus, Plus, ShoppingCart, Star } from "lucide-react";
+import type { ProductDetail } from "@/types/marketplace";
+
+interface ProductInfoCardProps {
+  product: ProductDetail;
+}
+
+export function ProductInfoCard({ product }: ProductInfoCardProps) {
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>(
+    () =>
+      Object.fromEntries(product.variants.map((variant) => [variant.name, 0]))
+  );
+  const [quantity, setQuantity] = useState(1);
+  const [addedToCart, setAddedToCart] = useState(false);
+  const [wishlisted, setWishlisted] = useState(false);
+
+  const handleAddToCart = () => {
+    setAddedToCart(true);
+    window.setTimeout(() => setAddedToCart(false), 1800);
+  };
+
+  return (
+    <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5 shadow-card sm:p-6">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-lg bg-success-container px-2.5 py-0.5 text-[12px] font-semibold leading-4 text-success-text tabular-nums">
+            In Stock &middot; {product.stockCount} units left
+          </span>
+          <span className="text-[13px] text-on-surface-muted tabular-nums">
+            {product.soldCount}
+          </span>
+        </div>
+
+        <h1 className="text-[22px] font-semibold leading-8 tracking-[-0.02em] text-primary sm:text-[26px] sm:leading-9">
+          {product.title}
+        </h1>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-0.5" aria-hidden="true">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <Star
+                key={index}
+                className="h-4 w-4 fill-accent text-accent"
+                strokeWidth={1.5}
+              />
+            ))}
+          </div>
+          <span className="text-[13px] font-semibold text-primary tabular-nums">
+            {product.rating}
+          </span>
+          <Link
+            href="#reviews"
+            className="text-[13px] font-medium text-on-surface-muted transition-colors duration-150 ease-out hover:text-primary tabular-nums"
+          >
+            ({product.reviewCount} reviews)
+          </Link>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-baseline gap-2.5 border-t border-border pt-4 tabular-nums">
+        <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-primary sm:text-[30px]">
+          {product.price}
+        </span>
+        <span className="text-[15px] font-normal text-on-surface-muted line-through">
+          {product.originalPrice}
+        </span>
+        <span className="rounded-lg bg-error-container px-2 py-0.5 text-[12px] font-semibold leading-4 text-error-text">
+          Save {product.savings}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        {product.variants.map((variant) => {
+          const activeIndex = selectedOptions[variant.name] ?? 0;
+          const activeOption = variant.options[activeIndex];
+          return (
+            <div key={variant.name} className="flex flex-col gap-2">
+              <span className="text-[13px] font-medium text-primary">
+                {variant.name}:{" "}
+                <span className="font-normal text-on-surface-muted">
+                  {activeOption?.displayLabel ?? activeOption?.label}
+                </span>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {variant.options.map((option, optionIndex) => {
+                  const isActive = optionIndex === activeIndex;
+                  return (
+                    <button
+                      key={option.label}
+                      type="button"
+                      onClick={() =>
+                        setSelectedOptions((prev) => ({
+                          ...prev,
+                          [variant.name]: optionIndex,
+                        }))
+                      }
+                      aria-pressed={isActive}
+                      className={`cursor-pointer rounded-lg px-3 py-1.5 text-[13px] font-medium leading-4 transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        isActive
+                          ? "border-2 border-primary bg-surface text-primary"
+                          : "border border-border bg-surface text-on-surface hover:border-primary"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-col gap-3 pt-2">
+        <div className="flex items-center gap-3">
+          <span className="text-[13px] font-medium text-primary">Quantity</span>
+          <div className="inline-flex h-[38px] items-center rounded-lg border border-border bg-surface">
+            <button
+              type="button"
+              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              aria-label="Decrease quantity"
+              className="flex h-full w-9 cursor-pointer items-center justify-center text-on-surface transition-colors hover:bg-surface-subtle"
+            >
+              <Minus className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span className="w-10 text-center text-[14px] font-medium text-primary tabular-nums">
+              {quantity}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setQuantity((q) => Math.min(product.stockCount, q + 1))
+              }
+              aria-label="Increase quantity"
+              className="flex h-full w-9 cursor-pointer items-center justify-center text-on-surface transition-colors hover:bg-surface-subtle"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={handleAddToCart}
+            className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 text-[14px] font-semibold text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {addedToCart ? (
+              <>
+                <Check className="h-4 w-4" aria-hidden="true" />
+                <span>Added to Cart</span>
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                <span>Add to Cart</span>
+              </>
+            )}
+          </button>
+
+          <Link
+            href="#checkout"
+            className="inline-flex h-11 items-center justify-center rounded-lg bg-accent px-4 text-[14px] font-semibold text-on-accent transition-opacity duration-150 ease-out hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Buy Now
+          </Link>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setWishlisted((prev) => !prev)}
+          aria-pressed={wishlisted}
+          className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-4 text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Heart
+            className={`h-4 w-4 ${wishlisted ? "fill-error text-error" : ""}`}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <span>{wishlisted ? "Saved to Wishlist" : "Add to Wishlist"}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
