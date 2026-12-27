@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DashboardClient } from "@/components/account/DashboardClient";
 
 export const metadata: Metadata = {
-  title: "Dashboard — Veloce Market",
+  title: "Dashboard",
   description: "Customer account overview, orders, and spending summary.",
 };
 

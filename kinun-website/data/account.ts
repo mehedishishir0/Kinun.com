@@ -60,7 +60,7 @@ export const ACCOUNT_ORDERS: AccountOrder[] = [
   {
     id: "#VM-2017",
     date: "Nov 29, 2026",
-    seller: "Veloce Direct",
+    seller: "Icchey Direct",
     total: 24500,
     status: "Delivered",
     payment: "Visa",
@@ -159,7 +159,7 @@ export const INITIAL_REVIEWS: AccountReview[] = [
     productSlug: "opal-sphere-desk-lamp",
     productTitle: "Opal Sphere LED Desk Lamp",
     productImage: "/images/product-desk-lamp.jpg",
-    seller: "Veloce Direct",
+    seller: "Icchey Direct",
     rating: 5,
     date: "Oct 30, 2026",
     comment: "Warm soft light and heavy base. Fits the desk nicely.",

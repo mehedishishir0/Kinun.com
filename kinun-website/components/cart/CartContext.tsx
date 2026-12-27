@@ -57,8 +57,8 @@ interface CartContextValue {
   clearWishlist: () => void;
 }
 
-const STORAGE_KEY = "veloce-market-cart-v1";
-const SAVED_STORAGE_KEY = "veloce-market-saved-v1";
+const STORAGE_KEY = "icchey-cart-v1";
+const SAVED_STORAGE_KEY = "icchey-saved-v1";
 
 export function parseTaka(price: string): number {
   const digits = price.replace(/[^\d]/g, "");

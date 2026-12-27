@@ -96,7 +96,7 @@ const INITIAL_MESSAGES: SupportMessage[] = [
   {
     id: "init-1",
     sender: "ai",
-    text: "Hi Arif, I am Veloce AI Assistant. Ask me about orders, delivery, or returns — or type 'admin' anytime to connect with a live agent.",
+    text: "Hi Arif, I am Icchey AI Assistant. Ask me about orders, delivery, or returns — or type 'admin' anytime to connect with a live agent.",
     time: "Just now",
   },
 ];
@@ -160,7 +160,7 @@ export function HelpClient() {
       setIsTyping(false);
       appendMessage(
         "admin",
-        "Hi Arif, this is Tanvir from Veloce Support. I have reviewed your chat — how can I assist you?"
+        "Hi Arif, this is Tanvir from Icchey Support. I have reviewed your chat — how can I assist you?"
       );
       replyTimerRef.current = null;
     }, 650);
@@ -305,7 +305,7 @@ export function HelpClient() {
                     ? "Tanvir — Support Admin"
                     : mode === "pending"
                       ? "Waiting for Admin"
-                      : "Veloce AI Assistant"}
+                      : "Icchey AI Assistant"}
                 </p>
                 <p className="text-[12px] text-on-surface-muted">
                   {mode === "live"

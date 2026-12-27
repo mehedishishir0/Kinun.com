@@ -39,8 +39,8 @@ interface PromoRule {
 }
 
 const PROMO_CODES: Record<string, PromoRule> = {
-  VELOCE10: {
-    code: "VELOCE10",
+  ICCHEY10: {
+    code: "ICCHEY10",
     label: "10% off (up to ৳5,000)",
     discountType: "percent",
     value: 10,

@@ -34,11 +34,18 @@ export interface HeroSlide {
   href: string;
 }
 
+export interface PromoBannerItem {
+  src: string;
+  alt: string;
+}
+
 export interface PromoBanner {
   id: string;
   image: string;
   alt: string;
   href: string;
+  products: PromoBannerItem[];
+  intervalMs: number;
 }
 
 export interface CategoryItem {

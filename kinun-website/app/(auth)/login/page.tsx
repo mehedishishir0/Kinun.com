@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { LoginForm } from "@/components/auth/LoginForm";
 
 export const metadata: Metadata = {
-  title: "Sign In — Veloce Market",
-  description: "Sign in to your Veloce Market account.",
+  title: "Sign In",
+  description: "Sign in to your Icchey account.",
 };
 
 export default function LoginPage() {

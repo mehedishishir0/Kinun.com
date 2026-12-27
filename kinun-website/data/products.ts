@@ -20,8 +20,8 @@ const ATELIER_SELLER: SellerInfo = {
   verified: true,
 };
 
-const VELOCE_DIRECT_SELLER: SellerInfo = {
-  name: "Veloce Direct",
+const ICCHEY_DIRECT_SELLER: SellerInfo = {
+  name: "Icchey Direct",
   initials: "VD",
   rating: "4.9",
   productCount: 310,
@@ -288,7 +288,7 @@ export const PRODUCTS_CATALOG: ProductDetail[] = [
     ],
     ratingBreakdown: DEFAULT_BREAKDOWN,
     reviews: DEFAULT_REVIEWS,
-    seller: VELOCE_DIRECT_SELLER,
+    seller: ICCHEY_DIRECT_SELLER,
   },
   {
     slug: "wireless-keychron-pro",
@@ -564,7 +564,7 @@ export const PRODUCTS_CATALOG: ProductDetail[] = [
     ],
     ratingBreakdown: DEFAULT_BREAKDOWN,
     reviews: DEFAULT_REVIEWS,
-    seller: VELOCE_DIRECT_SELLER,
+    seller: ICCHEY_DIRECT_SELLER,
   },
   {
     slug: "acetate-polarized-sunglasses",
@@ -825,7 +825,7 @@ export const PRODUCTS_CATALOG: ProductDetail[] = [
     ],
     ratingBreakdown: DEFAULT_BREAKDOWN,
     reviews: DEFAULT_REVIEWS,
-    seller: VELOCE_DIRECT_SELLER,
+    seller: ICCHEY_DIRECT_SELLER,
   },
   {
     slug: "blue-women-s-handbag",
@@ -1079,7 +1079,7 @@ export const PRODUCTS_CATALOG: ProductDetail[] = [
     ],
     ratingBreakdown: DEFAULT_BREAKDOWN,
     reviews: DEFAULT_REVIEWS,
-    seller: VELOCE_DIRECT_SELLER,
+    seller: ICCHEY_DIRECT_SELLER,
   },
 ];
 

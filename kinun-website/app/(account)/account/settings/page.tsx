@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SettingsClient } from "@/components/account/SettingsClient";
 
 export const metadata: Metadata = {
-  title: "Profile & Settings — Veloce Market",
+  title: "Profile & Settings",
 };
 
 export default function AccountSettingsPage() {

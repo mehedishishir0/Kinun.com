@@ -3,7 +3,7 @@ import { Container } from "@/components/ui/Container";
 import { WishlistPageClient } from "@/components/wishlist/WishlistPageClient";
 
 export const metadata: Metadata = {
-  title: "Wishlist — Veloce Market",
+  title: "Wishlist",
   description: "View your saved items and move them to your cart anytime.",
 };
 

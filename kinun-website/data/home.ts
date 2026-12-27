@@ -30,40 +30,54 @@ export const NAV_CATEGORIES: NavLinkItem[] = [
 
 export const HERO_SLIDES: HeroSlide[] = [
   {
-    id: "precision-timepieces",
-    label: "Banner 1: Precision Timepieces",
-    image: "/images/hero/hero-watch.jpg",
-    alt: "Close-up of a luxury stainless steel chronograph wristwatch with gold accents",
-    href: "/products/brown-leather-belt-watch",
+    id: "icchey-mega-flash-sale",
+    label: "Banner 1: Icchey Mega Flash Sale",
+    image: "/images/hero/hero-campaign-flash.png",
+    alt: "Icchey Mega Sale — Flash Sale Up to 70% Off Limited Time and Stock",
+    href: "#flash-deals",
   },
   {
-    id: "tailored-menswear",
-    label: "Banner 2: Tailored Menswear",
-    image: "/images/hero/hero-fashion.jpg",
-    alt: "Handcrafted leather oxford shoes paired with folded tailored shirt",
-    href: "/products/merino-wool-overshirt",
+    id: "icchey-tech-fest",
+    label: "Banner 2: Tech & Gadget Fest",
+    image: "/images/hero/hero-campaign-tech.png",
+    alt: "Official Stores Tech Fest — Up to 40% Off Authentic Gadgets and Gear",
+    href: "/products/studio-anc-headphones",
   },
   {
-    id: "modern-living",
-    label: "Banner 3: Modern Living",
-    image: "/images/hero/hero-home.jpg",
-    alt: "Warm minimalist modern living room interior with natural light and wood staircase",
-    href: "/products/opal-sphere-desk-lamp",
+    id: "icchey-style-deals",
+    label: "Banner 3: New Season Style Deals",
+    image: "/images/hero/hero-campaign-style.png",
+    alt: "New Season Offer Style Deals — Up to 50% Off Fashion, Bags and Home",
+    href: "#collections",
   },
 ];
 
 export const SIDE_PROMO_BANNERS: PromoBanner[] = [
   {
-    id: "studio-audio-promo",
-    image: "/images/hero/promo-audio.jpg",
-    alt: "Matte black studio headphones on a dark textured surface",
-    href: "/products/studio-anc-headphones",
+    id: "flash-sale-campaign",
+    image: "/images/hero/promo-stage-flash.png",
+    alt: "Flash Sale — Up to 40% Off Trending Gadgets and Tech",
+    href: "#flash-deals",
+    intervalMs: 2400,
+    products: [
+      { src: "/images/categories/electronics.png", alt: "Wireless headphones" },
+      { src: "/images/categories/watches.png", alt: "Smartwatch" },
+      { src: "/images/categories/eyewear.png", alt: "Polarized eyewear" },
+      { src: "/images/categories/accessories.png", alt: "Premium accessories" },
+    ],
   },
   {
-    id: "footwear-promo",
-    image: "/images/hero/promo-sneakers.jpg",
-    alt: "Modern athletic sneakers on a clean studio backdrop",
-    href: "/products/nike-air-jordan-1-red-and-black",
+    id: "trending-drops-campaign",
+    image: "/images/hero/promo-stage-trending.png",
+    alt: "Hot Picks — Season Drops Footwear, Bags and Style",
+    href: "#collections",
+    intervalMs: 2600,
+    products: [
+      { src: "/images/categories/shoes.png", alt: "High-top sneakers" },
+      { src: "/images/categories/bags.png", alt: "Minimalist backpack" },
+      { src: "/images/categories/menswear.png", alt: "Tailored overshirt" },
+      { src: "/images/categories/winter.png", alt: "Winter hoodie" },
+    ],
   },
 ];
 
@@ -262,7 +276,7 @@ export const TRENDING_PRODUCTS: CollectionProduct[] = [
   },
   {
     id: "opal-sphere-desk-lamp",
-    seller: "Veloce Direct",
+    seller: "Icchey Direct",
     title: "Opal Sphere LED Desk Lamp",
     image: "/images/product-desk-lamp.jpg",
     images: productImagesFor("opal-sphere-desk-lamp", "/images/product-desk-lamp.jpg"),
@@ -344,7 +358,7 @@ const BEST_SELLER_PRODUCTS: CollectionProduct[] = [
   },
   {
     id: "calvin-klein-ck-one",
-    seller: "Veloce Direct",
+    seller: "Icchey Direct",
     title: "The One Gold Edition Fragrance",
     image: "/images/products-hd/perfume-2.jpg",
     images: productImagesFor("calvin-klein-ck-one", "/images/products-hd/perfume-2.jpg"),
@@ -381,7 +395,7 @@ const BEST_SELLER_PRODUCTS: CollectionProduct[] = [
 const NEW_ARRIVAL_PRODUCTS: CollectionProduct[] = [
   {
     id: "essence-mascara-lash-princess",
-    seller: "Veloce Direct",
+    seller: "Icchey Direct",
     title: "Botanical Skincare Essentials Set",
     image: "/images/products-hd/beauty-2.jpg",
     images: productImagesFor(

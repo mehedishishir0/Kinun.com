@@ -1,4 +1,4 @@
-# AGENTS.md: Veloce Market UI rules
+# AGENTS.md: Icchey UI rules
 
 You are coding a multi-vendor marketplace for Bangladesh. This file is the only source of truth for design. Follow it exactly.
 

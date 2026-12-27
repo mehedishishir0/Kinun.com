@@ -4,7 +4,7 @@ import { AllProductsClient } from "@/components/products/AllProductsClient";
 import { Container } from "@/components/ui/Container";
 
 export const metadata: Metadata = {
-  title: "All Products — Veloce Market",
+  title: "All Products",
   description:
     "Browse all products with category, price, rating, discount, and seller filters.",
 };

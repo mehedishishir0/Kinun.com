@@ -99,7 +99,7 @@ export function SpendingChart() {
           margin={{ top: 10, right: 12, left: -6, bottom: 0 }}
         >
           <defs>
-            <linearGradient id="veloceSpendingFill" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="iccheySpendingFill" x1="0" y1="0" x2="0" y2="1">
               <stop
                 offset="5%"
                 stopColor="var(--color-primary)"
@@ -141,7 +141,7 @@ export function SpendingChart() {
             dataKey="spending"
             stroke="var(--color-primary)"
             strokeWidth={2.25}
-            fill="url(#veloceSpendingFill)"
+            fill="url(#iccheySpendingFill)"
             activeDot={{
               r: 5,
               fill: "var(--color-accent)",

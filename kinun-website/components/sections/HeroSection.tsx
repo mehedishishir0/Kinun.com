@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 
 import Image from "next/image";
 import Link from "next/link";
 import { Container } from "@/components/ui/Container";
+import { PromoShowcaseBanner } from "@/components/ui/PromoShowcaseBanner";
 import { HERO_SLIDES, SIDE_PROMO_BANNERS } from "@/data/home";
 
 const AUTO_SLIDE_MS = 4500;
@@ -25,7 +26,7 @@ export function HeroSection() {
   useEffect(() => {
     if (isPaused || isDragging) return;
     if (
-      typeof window !== "undefined" &&
+      typeof window !== "undefined" && 
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       return;
@@ -173,22 +174,12 @@ export function HeroSection() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:h-[460px] lg:grid-cols-1 lg:grid-rows-2">
-            {SIDE_PROMO_BANNERS.map((banner) => (
-              <Link
+            {SIDE_PROMO_BANNERS.map((banner, index) => (
+              <PromoShowcaseBanner
                 key={banner.id}
-                href={banner.href}
-                aria-label={banner.alt}
-                className="group relative block aspect-[16/9] w-full overflow-hidden border border-border bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary lg:aspect-auto lg:h-full"
-              >
-                <Image
-                  src={banner.image}
-                  alt={banner.alt}
-                  fill
-                  quality={90}
-                  sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
-                  className="object-cover transition-transform duration-300 ease-enter group-hover:scale-[1.02]"
-                />
-              </Link>
+                banner={banner}
+                staggerMs={index * 1100}
+              />
             ))}
           </div>
         </div>
