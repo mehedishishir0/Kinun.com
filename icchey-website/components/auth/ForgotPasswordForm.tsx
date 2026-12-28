@@ -1,20 +1,15 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type FormEvent,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Check, Eye, EyeOff } from "lucide-react";
+import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
+import { ApiError, apiRequest } from "@/lib/api";
 
 type ResetStep = "identifier" | "otp" | "new-password" | "done";
 
 const OTP_LENGTH = 6;
-const RESEND_SECONDS = 30;
+const RESEND_SECONDS = 60;
 
 function isValidEmailOrPhone(value: string): boolean {
   const trimmed = value.trim();
@@ -28,15 +23,15 @@ export function ForgotPasswordForm() {
   const [step, setStep] = useState<ResetStep>("identifier");
   const [identifier, setIdentifier] = useState("");
   const [otp, setOtp] = useState<string[]>(() => Array(OTP_LENGTH).fill(""));
+  const [resetToken, setResetToken] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
     if (step !== "otp" || resendTimer <= 0) return;
@@ -49,85 +44,96 @@ export function ForgotPasswordForm() {
   const activeStepIndex =
     step === "identifier" ? 1 : step === "otp" ? 2 : step === "new-password" ? 3 : 4;
 
-  const handleIdentifierSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleIdentifierSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
+    setInfo(null);
     if (!isValidEmailOrPhone(identifier)) {
       setError("Please enter a valid email address or mobile number.");
       return;
     }
 
     setIsSubmitting(true);
-    window.setTimeout(() => {
-      setIsSubmitting(false);
-      setStep("otp");
+    try {
+      const result = await apiRequest<{ message: string }>(
+        "/auth/forgot-password",
+        {
+          method: "POST",
+          body: JSON.stringify({ identifier: identifier.trim() }),
+        }
+      );
+      setOtp(Array(OTP_LENGTH).fill(""));
+      setInfo(result.message);
       setResendTimer(RESEND_SECONDS);
-      window.setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
-    }, 450);
-  };
-
-  const handleOtpChange = (index: number, rawValue: string) => {
-    const digit = rawValue.replace(/[^\d]/g, "").slice(-1);
-    setOtp((prev) => {
-      const next = [...prev];
-      next[index] = digit;
-      return next;
-    });
-    if (error) setError(null);
-    if (digit && index < OTP_LENGTH - 1) {
-      otpInputRefs.current[index + 1]?.focus();
+      setStep("otp");
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not send OTP code."
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const handleOtpKeyDown = (
-    index: number,
-    event: KeyboardEvent<HTMLInputElement>
-  ) => {
-    if (event.key === "Backspace" && !otp[index] && index > 0) {
-      otpInputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handleOtpPaste = (event: ClipboardEvent<HTMLInputElement>) => {
-    const pasted = event.clipboardData.getData("text").replace(/[^\d]/g, "").slice(0, OTP_LENGTH);
-    if (!pasted) return;
-    event.preventDefault();
-    const next = Array(OTP_LENGTH).fill("");
-    for (let i = 0; i < pasted.length; i++) {
-      next[i] = pasted[i];
-    }
-    setOtp(next);
-    if (error) setError(null);
-    const focusIndex = Math.min(pasted.length, OTP_LENGTH - 1);
-    otpInputRefs.current[focusIndex]?.focus();
-  };
-
-  const handleVerifyOtp = (event: FormEvent<HTMLFormElement>) => {
+  const handleVerifyOtp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
-    if (otp.join("").length < OTP_LENGTH) {
+    setInfo(null);
+    const code = otp.join("");
+    if (code.length < OTP_LENGTH) {
       setError("Please enter the 6-digit OTP code.");
       return;
     }
 
     setIsSubmitting(true);
-    window.setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      const result = await apiRequest<{ resetToken: string }>(
+        "/auth/verify-otp",
+        {
+          method: "POST",
+          body: JSON.stringify({ identifier: identifier.trim(), code }),
+        }
+      );
+      setResetToken(result.resetToken);
       setStep("new-password");
-    }, 450);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Invalid or expired OTP code."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleResendOtp = () => {
+  const handleResendOtp = async () => {
     if (resendTimer > 0) return;
     setError(null);
-    setOtp(Array(OTP_LENGTH).fill(""));
-    setResendTimer(RESEND_SECONDS);
-    otpInputRefs.current[0]?.focus();
+    setInfo(null);
+    try {
+      const result = await apiRequest<{ message: string }>(
+        "/auth/forgot-password",
+        {
+          method: "POST",
+          body: JSON.stringify({ identifier: identifier.trim() }),
+        }
+      );
+      setOtp(Array(OTP_LENGTH).fill(""));
+      setResendTimer(RESEND_SECONDS);
+      setInfo(result.message);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not resend OTP code."
+      );
+    }
   };
 
-  const handleResetPassword = (event: FormEvent<HTMLFormElement>) => {
+  const handleResetPassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
+    if (!resetToken) {
+      setError("Reset session expired. Please request a new OTP.");
+      return;
+    }
     if (newPassword.length < 6) {
       setError("Password must be at least 6 characters.");
       return;
@@ -138,15 +144,23 @@ export function ForgotPasswordForm() {
     }
 
     setIsSubmitting(true);
-    window.setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      await apiRequest<{ message: string }>("/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ resetToken, newPassword }),
+      });
       setStep("done");
-    }, 450);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not reset password."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="flex flex-col gap-7">
-      {/* Progress Bars */}
       {step !== "done" && (
         <div className="flex items-center gap-2" aria-label={`Step ${activeStepIndex} of 3`}>
           {[1, 2, 3].map((idx) => (
@@ -160,7 +174,6 @@ export function ForgotPasswordForm() {
         </div>
       )}
 
-      {/* Header */}
       <div className="flex flex-col gap-2">
         <div className="mb-1 h-[2px] w-10 bg-accent" aria-hidden="true" />
         <h1 className="text-[32px] font-semibold leading-[1.15] tracking-[-0.025em] text-primary sm:text-[38px]">
@@ -183,7 +196,6 @@ export function ForgotPasswordForm() {
         </p>
       </div>
 
-      {/* Step 1: Email or Phone */}
       {step === "identifier" && (
         <form onSubmit={handleIdentifierSubmit} className="flex flex-col gap-5" noValidate>
           {error && (
@@ -233,9 +245,17 @@ export function ForgotPasswordForm() {
         </form>
       )}
 
-      {/* Step 2: OTP */}
       {step === "otp" && (
         <form onSubmit={handleVerifyOtp} className="flex flex-col gap-5" noValidate>
+          {info && (
+            <div
+              role="status"
+              className="border border-border bg-surface-subtle px-3.5 py-2.5 text-[13px] text-on-surface"
+            >
+              {info}
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -247,25 +267,12 @@ export function ForgotPasswordForm() {
 
           <div className="flex flex-col gap-2">
             <span className="text-[13px] font-medium text-primary">OTP Code</span>
-            <div className="grid grid-cols-6 gap-2 sm:gap-3">
-              {otp.map((digit, index) => (
-                <input
-                  key={index}
-                  ref={(el) => {
-                    otpInputRefs.current[index] = el;
-                  }}
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={1}
-                  value={digit}
-                  aria-label={`OTP digit ${index + 1}`}
-                  onChange={(event) => handleOtpChange(index, event.target.value)}
-                  onKeyDown={(event) => handleOtpKeyDown(index, event)}
-                  onPaste={index === 0 ? handleOtpPaste : undefined}
-                  className="h-12 w-full border border-border-strong bg-surface text-center text-[18px] font-semibold text-primary transition-colors duration-150 ease-out focus:border-primary focus:outline-none tabular-nums sm:h-14"
-                />
-              ))}
-            </div>
+            <OtpCodeInput
+              value={otp}
+              onChange={setOtp}
+              length={OTP_LENGTH}
+              onClearError={() => error && setError(null)}
+            />
 
             <div className="flex items-center justify-between gap-3 pt-1">
               <button
@@ -273,6 +280,7 @@ export function ForgotPasswordForm() {
                 onClick={() => {
                   setStep("identifier");
                   setError(null);
+                  setInfo(null);
                 }}
                 className="cursor-pointer text-[13px] font-medium text-on-surface-muted underline underline-offset-4 transition-colors duration-150 ease-out hover:text-primary"
               >
@@ -300,7 +308,6 @@ export function ForgotPasswordForm() {
         </form>
       )}
 
-      {/* Step 3: New Password */}
       {step === "new-password" && (
         <form onSubmit={handleResetPassword} className="flex flex-col gap-4" noValidate>
           {error && (
@@ -392,7 +399,6 @@ export function ForgotPasswordForm() {
         </form>
       )}
 
-      {/* Step 4: Done */}
       {step === "done" && (
         <div className="flex flex-col gap-5">
           <div

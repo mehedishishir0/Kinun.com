@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { AuthProvider } from "@/components/auth/AuthContext";
 import { CartProvider } from "@/components/cart/CartContext";
 import { SITE_CONFIG } from "@/data/site";
 import "./globals.css";
@@ -106,7 +107,9 @@ export default function RootLayout({
             __html: JSON.stringify(ORGANIZATION_SCHEMA),
           }}
         />
-        <CartProvider>{children}</CartProvider>
+        <AuthProvider>
+          <CartProvider>{children}</CartProvider>
+        </AuthProvider>
       </body>
     </html>
   );

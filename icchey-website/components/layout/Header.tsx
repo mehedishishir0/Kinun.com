@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { HeaderAuthLink } from "@/components/auth/HeaderAuthLink";
 import { CartBadgeLink } from "@/components/cart/CartBadgeLink";
 import { WishlistBadgeLink } from "@/components/wishlist/WishlistBadgeLink";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -50,12 +51,7 @@ export function Header() {
             >
               Become a Seller
             </Link>
-            <Link
-              href="/login"
-              className="hidden whitespace-nowrap text-[12px] font-medium leading-4 tracking-[0.25px] text-on-surface transition-colors duration-150 ease-out hover:text-primary sm:inline-flex"
-            >
-              Sign In
-            </Link>
+            <HeaderAuthLink />
 
             <WishlistBadgeLink />
 
