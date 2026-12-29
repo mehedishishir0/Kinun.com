@@ -1,6 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,20 +15,24 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  Loader2,
   Plus,
   Upload,
   X,
 } from "lucide-react";
 import { useSellerProducts } from "@/components/products/ProductsContext";
-import { CATEGORY_SCHEMAS } from "@/data/products";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
+import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
 import type {
+  CategorySchema,
+  ProductImageUpload,
   SellerProductStatus,
-  SellerProductVariant,
 } from "@/types/seller";
 
 const COMMISSION_RATE = 0.05;
 const MAX_IMAGES = 6;
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
 function buildVariantKey(attrs: Record<string, string>): string {
   return Object.entries(attrs)
@@ -66,10 +77,15 @@ export function AddProductForm() {
   const [title, setTitle] = useState("");
   const [brand, setBrand] = useState("");
   const [description, setDescription] = useState("");
-  const [images, setImages] = useState<string[]>([]);
+  const [images, setImages] = useState<ProductImageUpload[]>([]);
+  const [isUploadingImages, setIsUploadingImages] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Category & Dynamic Schema
-  const [categoryId, setCategoryId] = useState(CATEGORY_SCHEMAS[0].id);
+  const [categories, setCategories] = useState<CategorySchema[]>([]);
+  const [isLoadingCategories, setIsLoadingCategories] = useState(true);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState("");
   const [specs, setSpecs] = useState<Record<string, string>>({});
 
   // Variants Toggle & Options
@@ -95,10 +111,56 @@ export function AddProductForm() {
   const [status, setStatus] = useState<SellerProductStatus>("Active");
   const [error, setError] = useState<string | null>(null);
 
-  const activeCategory = useMemo(
-    () =>
-      CATEGORY_SCHEMAS.find((c) => c.id === categoryId) ?? CATEGORY_SCHEMAS[0],
-    [categoryId]
+  const loadCategories = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ categories: CategorySchema[] }>(
+        "/categories",
+        { method: "GET" }
+      );
+      return { categories: data.categories, error: null as string | null };
+    } catch (err) {
+      return {
+        categories: [] as CategorySchema[],
+        error:
+          err instanceof ApiError
+            ? err.message
+            : "Could not load categories.",
+      };
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const result = await loadCategories();
+      if (!active) return;
+      setCategories(result.categories);
+      setCategoriesError(result.error);
+      if (result.categories.length > 0) {
+        setCategoryId(result.categories[0].id);
+      }
+      setIsLoadingCategories(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadCategories]);
+
+  const handleRetryCategories = async () => {
+    setIsLoadingCategories(true);
+    setCategoriesError(null);
+    const result = await loadCategories();
+    setCategories(result.categories);
+    setCategoriesError(result.error);
+    if (result.categories.length > 0 && !categoryId) {
+      setCategoryId(result.categories[0].id);
+    }
+    setIsLoadingCategories(false);
+  };
+
+  const activeCategory: CategorySchema | null = useMemo(
+    () => categories.find((c) => c.id === categoryId) ?? categories[0] ?? null,
+    [categories, categoryId]
   );
 
   const combinations = useMemo(() => {
@@ -115,24 +177,49 @@ export function AddProductForm() {
     setError(null);
   };
 
-  const handleImageUpload = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (files.length === 0) return;
 
     const remaining = MAX_IMAGES - images.length;
-    files.slice(0, remaining).forEach((file) => {
-      if (!file.type.startsWith("image/")) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") {
-          setImages((prev) =>
-            prev.length < MAX_IMAGES ? [...prev, reader.result as string] : prev
-          );
-        }
-      };
-      reader.readAsDataURL(file);
+    const validFiles = files.slice(0, remaining).filter((file) => {
+      if (!file.type.startsWith("image/")) {
+        setError("Only valid image files (JPEG, PNG, WebP, GIF) are allowed.");
+        return false;
+      }
+      if (file.size > MAX_IMAGE_SIZE_BYTES) {
+        setError("Each image must be 5 MB or less.");
+        return false;
+      }
+      return true;
     });
+
+    if (validFiles.length === 0) return;
+
+    setError(null);
+    setIsUploadingImages(true);
+    try {
+      const uploaded: ProductImageUpload[] = [];
+      for (const file of validFiles) {
+        const body = new FormData();
+        body.append("file", file);
+        const res = await apiRequest<{ url: string; publicId: string }>(
+          "/upload/image?folder=products",
+          { method: "POST", body }
+        );
+        uploaded.push({ url: res.url, publicId: res.publicId });
+      }
+      setImages((prev) => [...prev, ...uploaded].slice(0, MAX_IMAGES));
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not upload product image. Please try again."
+      );
+    } finally {
+      setIsUploadingImages(false);
+    }
   };
 
   const toggleVariantOption = (attrKey: string, value: string) => {
@@ -233,7 +320,8 @@ export function AddProductForm() {
     Math.round(summaryStats.minPrice * (1 - COMMISSION_RATE))
   );
 
-  const handleSubmit = (submitStatus: SellerProductStatus) => {
+  const handleSubmit = async (submitStatus: SellerProductStatus) => {
+    if (isSubmitting || isUploadingImages) return;
     setError(null);
 
     if (!title.trim()) {
@@ -241,7 +329,18 @@ export function AddProductForm() {
       return;
     }
 
-    let builtVariants: SellerProductVariant[] = [];
+    if (!activeCategory) {
+      setError("Please select a category before saving.");
+      return;
+    }
+
+    let builtVariants: {
+      attrs: Record<string, string>;
+      price: number;
+      salePrice?: number | null;
+      stock: number;
+      sku: string;
+    }[] = [];
 
     if (hasVariants) {
       if (combinations.length === 0) {
@@ -251,14 +350,14 @@ export function AddProductForm() {
         return;
       }
 
-      builtVariants = combinations.map((combo, index) => {
+      builtVariants = combinations.map((combo) => {
         const key = buildVariantKey(combo);
         const draft = variantDrafts[key];
+        const parsedSale = Number.parseFloat(draft?.salePrice ?? "0");
         return {
-          id: `v-${Date.now()}-${index}`,
           attrs: combo,
           price: Number.parseFloat(draft?.price ?? "0") || 0,
-          salePrice: Number.parseFloat(draft?.salePrice ?? "0") || undefined,
+          salePrice: parsedSale > 0 ? parsedSale : null,
           stock: Number.parseInt(draft?.stock ?? "10", 10) || 0,
           sku: draft?.sku?.trim() || generateSku(title, combo),
         };
@@ -268,39 +367,61 @@ export function AddProductForm() {
         setError("Please enter a valid price for all variants.");
         return;
       }
+      if (
+        builtVariants.some(
+          (v) => v.salePrice !== null && v.salePrice !== undefined && v.salePrice >= v.price
+        )
+      ) {
+        setError("Sale price must be lower than the regular price.");
+        return;
+      }
     } else {
       const priceNum = Number.parseFloat(singlePrice) || 0;
       if (priceNum <= 0) {
         setError("Please enter a valid product price.");
         return;
       }
+      const parsedSale = Number.parseFloat(singleSalePrice);
+      const saleNum = parsedSale > 0 ? parsedSale : null;
+      if (saleNum !== null && saleNum >= priceNum) {
+        setError("Sale price must be lower than the regular price.");
+        return;
+      }
       builtVariants = [
         {
-          id: `v-${Date.now()}`,
           attrs: {},
           price: priceNum,
-          salePrice: Number.parseFloat(singleSalePrice) || undefined,
+          salePrice: saleNum,
           stock: Number.parseInt(singleStock, 10) || 0,
           sku: singleSku.trim() || generateSku(title, {}),
         },
       ];
     }
 
-    addProduct({
-      title: title.trim(),
-      brand: brand.trim(),
-      categoryId: activeCategory.id,
-      categoryName: activeCategory.name,
-      description: description.trim(),
-      images,
-      specs,
-      hasVariants,
-      variantOptions: hasVariants ? selectedOptions : {},
-      variants: builtVariants,
-      status: submitStatus,
-    });
+    setIsSubmitting(true);
+    try {
+      await addProduct({
+        title: title.trim(),
+        brand: brand.trim() || undefined,
+        categoryId: activeCategory.id,
+        description: description.trim() || undefined,
+        images,
+        specs,
+        hasVariants,
+        variantOptions: hasVariants ? selectedOptions : {},
+        variants: builtVariants,
+        status: submitStatus === "Active" ? "ACTIVE" : "DRAFT",
+      });
 
-    router.push("/products");
+      router.push("/products");
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not save product. Please try again."
+      );
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -323,18 +444,30 @@ export function AddProductForm() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => handleSubmit("Draft")}
-            className="h-10 cursor-pointer border border-border-strong bg-surface px-4 text-[13px] font-semibold text-primary transition-colors hover:border-primary"
+            disabled={isSubmitting || isUploadingImages}
+            onClick={() => void handleSubmit("Draft")}
+            className="h-10 cursor-pointer border border-border-strong bg-surface px-4 text-[13px] font-semibold text-primary transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-60"
           >
             Save Draft
           </button>
           <button
             type="button"
-            onClick={() => handleSubmit(status)}
-            className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+            disabled={isSubmitting || isUploadingImages}
+            onClick={() => void handleSubmit(status)}
+            className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <Check className="h-4 w-4" aria-hidden="true" />
-            <span>{status === "Active" ? "Publish Product" : "Save Product"}</span>
+            {isSubmitting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Check className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>
+              {isSubmitting
+                ? "Saving..."
+                : status === "Active"
+                  ? "Publish Product"
+                  : "Save Product"}
+            </span>
           </button>
         </div>
       </div>
@@ -404,13 +537,11 @@ export function AddProductForm() {
               >
                 Description
               </label>
-              <textarea
+              <RichTextEditor
                 id="prod-description"
-                rows={4}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Write a clear, concise product description..."
-                className="border border-border-strong bg-surface px-3.5 py-2.5 text-[14px] text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                onChange={setDescription}
+                placeholder="Write a clear product description with bullet points, highlights, or links..."
               />
             </div>
           </section>
@@ -429,20 +560,20 @@ export function AddProductForm() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               multiple
-              onChange={handleImageUpload}
+              onChange={(e) => void handleImageUpload(e)}
               className="sr-only"
             />
 
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-              {images.map((src, idx) => (
+              {images.map((img, idx) => (
                 <div
-                  key={`${src.slice(0, 24)}-${idx}`}
+                  key={`${img.url}-${idx}`}
                   className="group relative aspect-square overflow-hidden border border-border bg-surface-subtle"
                 >
                   <Image
-                    src={src}
+                    src={img.url}
                     alt={`Product image ${idx + 1}`}
                     fill
                     unoptimized
@@ -470,11 +601,18 @@ export function AddProductForm() {
               {images.length < MAX_IMAGES && (
                 <button
                   type="button"
+                  disabled={isUploadingImages}
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 border border-dashed border-border-strong bg-surface-subtle/50 text-on-surface-muted transition-colors hover:border-primary hover:text-primary"
+                  className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 border border-dashed border-border-strong bg-surface-subtle/50 text-on-surface-muted transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="text-[11px] font-semibold">Upload</span>
+                  {isUploadingImages ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  <span className="text-[11px] font-semibold">
+                    {isUploadingImages ? "Uploading..." : "Upload"}
+                  </span>
                 </button>
               )}
             </div>
@@ -493,39 +631,93 @@ export function AddProductForm() {
               >
                 Category
               </label>
-              <div className="relative">
-                <select
-                  id="prod-category"
-                  value={categoryId}
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="h-11 w-full cursor-pointer appearance-none border border-border-strong bg-surface pl-3.5 pr-9 text-[14px] font-medium text-primary focus:border-primary focus:outline-none"
-                >
-                  {CATEGORY_SCHEMAS.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
-                  aria-hidden="true"
-                />
-              </div>
+              {isLoadingCategories ? (
+                <div className="flex h-11 items-center gap-2 border border-border bg-surface-subtle px-3.5 text-[13px] text-on-surface-muted">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Loading categories...</span>
+                </div>
+              ) : categoriesError ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border border-error/30 bg-error-container px-3.5 py-2.5 text-[12px] text-error-text">
+                  <span>{categoriesError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRetryCategories()}
+                    className="cursor-pointer font-semibold underline underline-offset-2"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : categories.length === 0 ? (
+                <div className="border border-accent/40 bg-accent-container px-3.5 py-2.5 text-[12px] text-on-accent-container">
+                  No active categories found. Ask Admin to add categories first.
+                </div>
+              ) : (
+                <div className="relative">
+                  <select
+                    id="prod-category"
+                    value={activeCategory?.id ?? ""}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    className="h-11 w-full cursor-pointer appearance-none border border-border-strong bg-surface pl-3.5 pr-9 text-[14px] font-medium text-primary focus:border-primary focus:outline-none"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
+                    aria-hidden="true"
+                  />
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-3">
-              {activeCategory.specAttributes.map((spec) => (
-                <div key={spec.key} className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor={`spec-${spec.key}`}
-                    className="text-[13px] font-medium text-primary"
-                  >
-                    {spec.label}
-                  </label>
-                  {spec.type === "select" ? (
-                    <div className="relative">
-                      <select
+            {activeCategory && activeCategory.specAttributes.length > 0 && (
+              <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-3">
+                {activeCategory.specAttributes.map((spec) => (
+                  <div key={spec.key} className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor={`spec-${spec.key}`}
+                      className="text-[13px] font-medium text-primary"
+                    >
+                      {spec.label}
+                    </label>
+                    {spec.type === "select" ? (
+                      <div className="relative">
+                        <select
+                          id={`spec-${spec.key}`}
+                          value={specs[spec.key] ?? ""}
+                          onChange={(e) =>
+                            setSpecs((prev) => ({
+                              ...prev,
+                              [spec.key]: e.target.value,
+                            }))
+                          }
+                          className="h-10 w-full cursor-pointer appearance-none border border-border-strong bg-surface pl-3 pr-8 text-[13px] text-on-surface focus:border-primary focus:outline-none"
+                        >
+                          <option value="">Select {spec.label}</option>
+                          {spec.options?.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-on-surface-muted"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    ) : (
+                      <input
                         id={`spec-${spec.key}`}
+                        type={
+                          spec.type === "number"
+                            ? "number"
+                            : spec.type === "date"
+                              ? "date"
+                              : "text"
+                        }
                         value={specs[spec.key] ?? ""}
                         onChange={(e) =>
                           setSpecs((prev) => ({
@@ -533,38 +725,14 @@ export function AddProductForm() {
                             [spec.key]: e.target.value,
                           }))
                         }
-                        className="h-10 w-full cursor-pointer appearance-none border border-border-strong bg-surface pl-3 pr-8 text-[13px] text-on-surface focus:border-primary focus:outline-none"
-                      >
-                        <option value="">Select {spec.label}</option>
-                        {spec.options?.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-on-surface-muted"
-                        aria-hidden="true"
+                        placeholder={spec.placeholder}
+                        className="h-10 border border-border-strong bg-surface px-3 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
                       />
-                    </div>
-                  ) : (
-                    <input
-                      id={`spec-${spec.key}`}
-                      type="text"
-                      value={specs[spec.key] ?? ""}
-                      onChange={(e) =>
-                        setSpecs((prev) => ({
-                          ...prev,
-                          [spec.key]: e.target.value,
-                        }))
-                      }
-                      placeholder={spec.placeholder}
-                      className="h-10 border border-border-strong bg-surface px-3 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* 4. Variants & Inventory */}
@@ -657,7 +825,13 @@ export function AddProductForm() {
             ) : (
               <div className="flex flex-col gap-5">
                 {/* Dynamic Variant Attribute Pickers */}
-                {activeCategory.variantAttributes.map((attr) => {
+                {activeCategory && activeCategory.variantAttributes.length === 0 && (
+                  <p className="border border-dashed border-border bg-surface-subtle/50 px-4 py-3 text-[12px] text-on-surface-muted">
+                    This category has no variant options configured. Turn off
+                    the Variants toggle above to enter single price and stock.
+                  </p>
+                )}
+                {(activeCategory?.variantAttributes ?? []).map((attr) => {
                   const chosen = selectedOptions[attr.key] ?? [];
                   const allOptions = Array.from(
                     new Set([...attr.presets, ...chosen])
@@ -880,7 +1054,7 @@ export function AddProductForm() {
               <div className="flex justify-between gap-2 py-2">
                 <dt className="text-on-surface-muted">Category</dt>
                 <dd className="max-w-[170px] truncate text-right font-medium text-primary">
-                  {activeCategory.name}
+                  {activeCategory?.name ?? "—"}
                 </dd>
               </div>
               <div className="flex justify-between gap-2 py-2">

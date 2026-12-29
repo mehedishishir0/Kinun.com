@@ -46,7 +46,7 @@ export function SellerLoginForm() {
 
   useEffect(() => {
     if (!isLoading && user && user.role === "SELLER") {
-      router.replace("/");
+      router.replace(user.storeStatus === "APPROVED" ? "/" : "/pending");
     }
   }, [isLoading, user, router]);
 
@@ -91,8 +91,9 @@ export function SellerLoginForm() {
 
       setUser(result.user);
       setIsSuccess(true);
+      const nextRoute = result.user.storeStatus === "APPROVED" ? "/" : "/pending";
       window.setTimeout(() => {
-        router.replace("/");
+        router.replace(nextRoute);
       }, 600);
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED" && err.email) {
@@ -162,8 +163,9 @@ export function SellerLoginForm() {
 
       setUser(result.user);
       setIsSuccess(true);
+      const nextRoute = result.user.storeStatus === "APPROVED" ? "/" : "/pending";
       window.setTimeout(() => {
-        router.replace("/");
+        router.replace(nextRoute);
       }, 600);
     } catch (err) {
       if (err instanceof ApiError) {

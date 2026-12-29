@@ -10,6 +10,6 @@ import { TokenService } from "./token.service";
   imports: [JwtModule.register({})],
   controllers: [AuthController],
   providers: [AuthService, TokenService, JwtAuthGuard, RolesGuard],
-  exports: [JwtModule, JwtAuthGuard, RolesGuard, AuthService],
+  exports: [JwtModule, JwtAuthGuard, RolesGuard, AuthService, TokenService],
 })
 export class AuthModule {}

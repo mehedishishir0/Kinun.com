@@ -10,6 +10,12 @@ import {
 } from "react";
 import { ApiError, apiRequest } from "@/lib/api";
 
+export type SellerStoreStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "SUSPENDED"
+  | "REJECTED";
+
 export interface SellerUser {
   id: string;
   firstName: string;
@@ -19,6 +25,9 @@ export interface SellerUser {
   role: "CUSTOMER" | "SELLER" | "ADMIN" | "SUPPORT";
   isVerified: boolean;
   createdAt: string;
+  storeStatus?: SellerStoreStatus | null;
+  storeName?: string | null;
+  rejectionReason?: string | null;
 }
 
 interface SellerAuthContextValue {
@@ -54,39 +63,12 @@ export function SellerAuthProvider({ children }: { children: ReactNode }) {
       setUser(profile);
       setAccessError(null);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        setUser(null);
-        setAccessError(SELLER_DENIED_MESSAGE);
-        return;
-      }
-
-      if (error instanceof ApiError && error.status === 401) {
-        try {
-          await apiRequest("/auth/refresh", { method: "POST" });
-          const profile = await apiRequest<SellerUser>("/auth/seller/me", {
-            method: "GET",
-          });
-          if (profile.role === "SELLER") {
-            setUser(profile);
-            setAccessError(null);
-            return;
-          }
-          setUser(null);
-          setAccessError(SELLER_DENIED_MESSAGE);
-          return;
-        } catch (refreshError) {
-          setUser(null);
-          if (refreshError instanceof ApiError && refreshError.status === 403) {
-            setAccessError(SELLER_DENIED_MESSAGE);
-          } else {
-            setAccessError(null);
-          }
-          return;
-        }
-      }
-
       setUser(null);
-      setAccessError(null);
+      if (error instanceof ApiError && error.status === 403) {
+        setAccessError(SELLER_DENIED_MESSAGE);
+      } else {
+        setAccessError(null);
+      }
     }
   }, []);
 

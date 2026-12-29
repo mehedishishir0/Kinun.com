@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Crown,
+  FolderTree,
   Headset,
   Image as ImageIcon,
   LayoutDashboard,
@@ -12,6 +13,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Package,
   Receipt,
   Settings,
   ShoppingCart,
@@ -29,6 +31,8 @@ const ADMIN_NAV = [
   { label: "All Orders", href: "/orders", icon: ShoppingCart },
   { label: "Sellers", href: "/sellers", icon: Store },
   { label: "Customers", href: "/customers", icon: Users },
+  { label: "Categories", href: "/categories", icon: FolderTree },
+  { label: "Products", href: "/products", icon: Package },
   { label: "Promo Codes", href: "/promo-codes", icon: Tag },
   { label: "Reviews", href: "/reviews", icon: Star },
   { label: "Subscriptions", href: "/subscriptions", icon: Crown },

@@ -7,15 +7,17 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
-import { OtpPurpose, Role, type User } from "@prisma/client";
+import { OtpPurpose, Role, StoreStatus, type User } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
 import {
   normalizeEmail,
   normalizePhone,
   parseIdentifier,
 } from "../common/utils/identifier.util";
+import { generateUniqueStoreSlug } from "../common/utils/slug.util";
 import { MailService } from "../mail/mail.service";
 import { PrismaService } from "../prisma/prisma.service";
+import type { ChangePasswordDto } from "./dto/change-password.dto";
 import type { ForgotPasswordDto } from "./dto/forgot-password.dto";
 import type { LoginDto } from "./dto/login.dto";
 import type { RegisterDto } from "./dto/register.dto";
@@ -100,17 +102,40 @@ export class AuthService {
     }
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+    const firstName = dto.firstName.trim();
+    const lastName = dto.lastName.trim();
 
-    const user = await this.prisma.user.create({
-      data: {
-        firstName: dto.firstName.trim(),
-        lastName: dto.lastName.trim(),
-        email,
-        phone,
-        passwordHash,
-        role,
-        isVerified: false,
-      },
+    const user = await this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          firstName,
+          lastName,
+          email,
+          phone,
+          passwordHash,
+          role,
+          isVerified: false,
+        },
+      });
+
+      if (role === Role.SELLER) {
+        const defaultStoreName =
+          `${firstName} ${lastName}`.trim() || "My Store";
+        const slug = await generateUniqueStoreSlug(tx, defaultStoreName);
+
+        await tx.store.create({
+          data: {
+            userId: createdUser.id,
+            name: defaultStoreName,
+            slug,
+            email: createdUser.email,
+            phone: createdUser.phone,
+            status: StoreStatus.PENDING,
+          },
+        });
+      }
+
+      return createdUser;
     });
 
     await this.createAndSendOtp(user, OtpPurpose.VERIFY_EMAIL, "verify-email");
@@ -171,6 +196,20 @@ export class AuthService {
         data: { consumedAt: new Date() },
       }),
     ]);
+
+    if (verifiedUser.role === Role.SELLER) {
+      const store = await this.prisma.store.findUnique({
+        where: { userId: verifiedUser.id },
+        select: { name: true },
+      });
+      this.mailService
+        .sendSellerVerifiedPendingEmail({
+          to: verifiedUser.email,
+          firstName: verifiedUser.firstName,
+          storeName: store?.name ?? null,
+        })
+        .catch(() => undefined);
+    }
 
     return this.issueSession(verifiedUser, meta);
   }
@@ -336,11 +375,14 @@ export class AuthService {
     }
 
     if (stored.revokedAt !== null) {
-      // Reuse of a revoked refresh token indicates possible token theft.
-      await this.prisma.refreshToken.updateMany({
-        where: { userId: stored.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      const revokedAgoMs = Date.now() - stored.revokedAt.getTime();
+      // Grace window avoids logging out all tabs during concurrent refresh requests.
+      if (revokedAgoMs > 10_000) {
+        await this.prisma.refreshToken.updateMany({
+          where: { userId: stored.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
       throw new UnauthorizedException("Invalid or expired refresh token.");
     }
 
@@ -423,7 +465,56 @@ export class AuthService {
       );
     }
 
-    return this.toSafeUser(user);
+    return this.toSafeUserWithStore(user);
+  }
+
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    meta: RequestMeta
+  ): Promise<{ message: string; accessToken: string; refreshToken: string }> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException("Account not found or inactive.");
+    }
+
+    const isCurrentValid = await bcrypt.compare(
+      dto.currentPassword,
+      user.passwordHash
+    );
+    if (!isCurrentValid) {
+      throw new UnauthorizedException("Current password is incorrect.");
+    }
+
+    if (dto.currentPassword === dto.newPassword) {
+      throw new BadRequestException(
+        "New password must be different from your current password."
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    const { auth, refreshToken } = await this.issueSession(user, meta);
+    return {
+      message: "Password updated successfully.",
+      accessToken: auth.accessToken,
+      refreshToken,
+    };
   }
 
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
@@ -613,10 +704,28 @@ export class AuthService {
 
     return {
       auth: {
-        user: this.toSafeUser(user),
+        user: await this.toSafeUserWithStore(user),
         accessToken,
       },
       refreshToken,
+    };
+  }
+
+  private async toSafeUserWithStore(user: User): Promise<SafeUser> {
+    if (user.role !== Role.SELLER) {
+      return this.toSafeUser(user);
+    }
+
+    const store = await this.prisma.store.findUnique({
+      where: { userId: user.id },
+      select: { name: true, status: true, rejectionReason: true },
+    });
+
+    return {
+      ...this.toSafeUser(user),
+      storeStatus: store?.status ?? StoreStatus.PENDING,
+      storeName: store?.name ?? null,
+      rejectionReason: store?.rejectionReason ?? null,
     };
   }
 
@@ -628,6 +737,10 @@ export class AuthService {
       email: user.email,
       phone: user.phone,
       role: user.role,
+      avatarUrl: user.avatarUrl,
+      orderAlerts: user.orderAlerts,
+      smsAlerts: user.smsAlerts,
+      promoEmails: user.promoEmails,
       isVerified: user.isVerified,
       createdAt: user.createdAt,
     };

@@ -20,6 +20,13 @@ enum OtpPurpose {
   VERIFY_PHONE
 }
 
+enum StoreStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+  REJECTED
+}
+
 model User {
   id           String   @id @default(cuid())
   firstName    String
@@ -27,7 +34,12 @@ model User {
   email        String   @unique
   phone        String?  @unique
   passwordHash String
-  role         Role     @default(CUSTOMER)
+  role                Role      @default(CUSTOMER)
+  avatarUrl           String?
+  avatarPublicId      String?
+  orderAlerts         Boolean   @default(true)
+  smsAlerts           Boolean   @default(true)
+  promoEmails         Boolean   @default(false)
   isVerified          Boolean   @default(false)
   isActive            Boolean   @default(true)
   failedLoginAttempts Int       @default(0)
@@ -37,9 +49,208 @@ model User {
 
   refreshTokens RefreshToken[]
   otpCodes      OtpCode[]
+  store         Store?
 
   @@index([email])
   @@index([phone])
+}
+
+model Store {
+  id              String      @id @default(cuid())
+  userId          String      @unique
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Identity
+  name            String
+  slug            String      @unique
+  tagline         String?
+
+  // Media (Cloudinary)
+  logoUrl         String?
+  logoPublicId    String?
+  coverUrl        String?
+  coverPublicId   String?
+
+  // Contact & Location
+  address         String?
+  city            String?
+  phone           String?
+  email           String?
+  businessHours   String?
+
+  // Admin Moderation & Lifecycle
+  status          StoreStatus @default(PENDING)
+  rejectionReason String?
+  approvedAt      DateTime?
+  suspendedAt     DateTime?
+
+  // Seller Pause Control (separate from admin suspension)
+  isPaused        Boolean     @default(false)
+  pausedAt        DateTime?
+
+  // Cached Storefront Stats
+  rating          Float       @default(0)
+  reviewCount     Int         @default(0)
+
+  products        Product[]
+  promoCodes      PromoCode[]
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([slug])
+  @@index([status])
+  @@index([status, isPaused])
+  @@index([createdAt])
+}
+
+model Category {
+  id                String     @id @default(cuid())
+  name              String
+  slug              String     @unique
+  imageUrl          String?
+  imagePublicId     String?
+  colorKey          String?
+
+  parentId          String?
+  parent            Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children          Category[] @relation("CategoryTree")
+
+  // Dynamic form schema managed by Admin
+  variantAttributes Json       @default("[]")
+  specAttributes    Json       @default("[]")
+
+  isActive          Boolean    @default(true)
+  sortOrder         Int        @default(0)
+  products          Product[]
+
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@index([parentId])
+  @@index([isActive, sortOrder])
+}
+
+enum ProductStatus {
+  ACTIVE
+  DRAFT
+}
+
+model Product {
+  id             String           @id @default(cuid())
+  storeId        String
+  store          Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  categoryId     String
+  category       Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  title          String
+  slug           String           @unique
+  brand          String?
+  description    String?
+  specs          Json             @default("{}")
+  hasVariants    Boolean          @default(false)
+  variantOptions Json             @default("{}")
+  status         ProductStatus    @default(DRAFT)
+
+  rating         Float            @default(0)
+  reviewCount    Int              @default(0)
+  soldCount      Int              @default(0)
+
+  images         ProductImage[]
+  variants       ProductVariant[]
+  promoCodes     PromoCodeProduct[]
+
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([storeId, status])
+  @@index([categoryId, status])
+  @@index([createdAt])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  publicId  String?
+  sortOrder Int     @default(0)
+
+  @@index([productId, sortOrder])
+}
+
+model ProductVariant {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  attrs     Json    @default("{}")
+  price     Float
+  salePrice Float?
+  stock     Int     @default(0)
+  sku       String
+
+  @@index([productId])
+  @@index([sku])
+}
+
+enum PromoOwnerType {
+  PLATFORM
+  SELLER
+}
+
+enum PromoDiscountType {
+  PERCENT
+  FIXED
+  FREESHIP
+}
+
+enum PromoStatus {
+  ACTIVE
+  PAUSED
+}
+
+enum PromoApplyScope {
+  ALL_PRODUCTS
+  SPECIFIC_PRODUCTS
+}
+
+model PromoCode {
+  id           String             @id @default(cuid())
+  code         String             @unique
+  ownerType    PromoOwnerType
+  storeId      String?
+  store        Store?             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  discountType PromoDiscountType
+  value        Float              @default(0)
+  minOrder     Float              @default(0)
+  maxDiscount  Float?
+  usageLimit   Int                @default(100)
+  usedCount    Int                @default(0)
+
+  applyScope   PromoApplyScope    @default(ALL_PRODUCTS)
+  products     PromoCodeProduct[]
+
+  expiresAt    DateTime?
+  status       PromoStatus        @default(ACTIVE)
+
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([ownerType, status])
+  @@index([storeId, status])
+  @@index([code])
+}
+
+model PromoCodeProduct {
+  id          String    @id @default(cuid())
+  promoCodeId String
+  promoCode   PromoCode @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([promoCodeId, productId])
+  @@index([productId])
 }
 
 model RefreshToken {

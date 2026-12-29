@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiError, apiRequest } from "@/lib/api";
+import { apiRequest } from "@/lib/api";
 
 export interface AuthUser {
   id: string;
@@ -17,13 +17,12 @@ export interface AuthUser {
   email: string;
   phone: string | null;
   role: "CUSTOMER" | "SELLER" | "ADMIN" | "SUPPORT";
+  avatarUrl?: string | null;
+  orderAlerts?: boolean;
+  smsAlerts?: boolean;
+  promoEmails?: boolean;
   isVerified: boolean;
   createdAt: string;
-}
-
-interface AuthResponse {
-  user: AuthUser;
-  accessToken: string;
 }
 
 interface AuthContextValue {
@@ -44,19 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const profile = await apiRequest<AuthUser>("/auth/me", { method: "GET" });
       setUser(profile);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        try {
-          const refreshed = await apiRequest<AuthResponse>("/auth/refresh", {
-            method: "POST",
-          });
-          setUser(refreshed.user);
-          return;
-        } catch {
-          setUser(null);
-          return;
-        }
-      }
+    } catch {
       setUser(null);
     }
   }, []);

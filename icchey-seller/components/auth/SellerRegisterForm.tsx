@@ -142,7 +142,7 @@ export function SellerRegisterForm() {
       setUser(result.user);
       setStep("done");
       window.setTimeout(() => {
-        router.replace("/");
+        router.replace(result.user.storeStatus === "APPROVED" ? "/" : "/pending");
       }, 900);
     } catch (err) {
       if (err instanceof ApiError) {

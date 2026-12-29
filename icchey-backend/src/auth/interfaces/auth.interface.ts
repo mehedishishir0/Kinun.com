@@ -1,4 +1,4 @@
-import type { Role } from "@prisma/client";
+import type { Role, StoreStatus } from "@prisma/client";
 
 export interface JwtPayload {
   sub: string;
@@ -13,8 +13,15 @@ export interface SafeUser {
   email: string;
   phone: string | null;
   role: Role;
+  avatarUrl?: string | null;
+  orderAlerts?: boolean;
+  smsAlerts?: boolean;
+  promoEmails?: boolean;
   isVerified: boolean;
   createdAt: Date;
+  storeStatus?: StoreStatus | null;
+  storeName?: string | null;
+  rejectionReason?: string | null;
 }
 
 export interface AuthResponse {

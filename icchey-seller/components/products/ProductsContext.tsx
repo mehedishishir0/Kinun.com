@@ -4,155 +4,219 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
-  useSyncExternalStore,
+  useState,
   type ReactNode,
 } from "react";
-import { INITIAL_SELLER_PRODUCTS } from "@/data/products";
-import type { SellerProduct, SellerProductStatus } from "@/types/seller";
+import { useSellerAuth } from "@/components/auth/SellerAuthContext";
+import { ApiError, apiRequest } from "@/lib/api";
+import type {
+  CreateSellerProductPayload,
+  SellerProduct,
+  SellerProductStatus,
+} from "@/types/seller";
 
-const STORAGE_KEY = "kinun-seller-products-v1";
-
-interface ProductsContextValue {
-  products: SellerProduct[];
-  addProduct: (product: Omit<SellerProduct, "id" | "updatedAt">) => void;
-  toggleStatus: (id: string) => void;
-  duplicateProduct: (id: string) => void;
-  deleteProduct: (id: string) => void;
+interface ApiProduct {
+  id: string;
+  title: string;
+  brand: string;
+  categoryId: string;
+  categoryName: string;
+  description: string;
+  images: { id: string; url: string; publicId: string | null; sortOrder: number }[];
+  specs: Record<string, string>;
+  hasVariants: boolean;
+  variantOptions: Record<string, string[]>;
+  variants: {
+    id: string;
+    attrs: Record<string, string>;
+    price: number;
+    salePrice: number | null;
+    stock: number;
+    sku: string;
+  }[];
+  status: "ACTIVE" | "DRAFT";
+  updatedAt: string;
 }
 
-const SERVER_SNAPSHOT: SellerProduct[] = INITIAL_SELLER_PRODUCTS;
-let clientProducts: SellerProduct[] | null = null;
-const listeners = new Set<() => void>();
-
-function readClientProducts(): SellerProduct[] {
-  if (clientProducts) return clientProducts;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as SellerProduct[];
-      if (Array.isArray(parsed)) {
-        clientProducts = parsed;
-        return clientProducts;
-      }
-    }
-  } catch {
-    // Fall back to default seeded products
-  }
-  clientProducts = SERVER_SNAPSHOT;
-  return clientProducts;
-}
-
-function emitChange() {
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
-function writeClientProducts(next: SellerProduct[]) {
-  clientProducts = next;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage quota errors
-  }
-  emitChange();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY) {
-      clientProducts = null;
-      emitChange();
-    }
-  };
-  window.addEventListener("storage", handleStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", handleStorage);
-  };
-}
-
-function getServerSnapshot(): SellerProduct[] {
-  return SERVER_SNAPSHOT;
-}
-
-function formatToday(): string {
-  return new Date().toLocaleDateString("en-US", {
+function mapApiProduct(item: ApiProduct): SellerProduct {
+  const formattedDate = new Date(item.updatedAt).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
   });
+
+  return {
+    id: item.id,
+    title: item.title,
+    brand: item.brand ?? "",
+    categoryId: item.categoryId,
+    categoryName: item.categoryName,
+    description: item.description ?? "",
+    images: (item.images ?? []).map((img) => img.url),
+    specs: item.specs ?? {},
+    hasVariants: item.hasVariants,
+    variantOptions: item.variantOptions ?? {},
+    variants: (item.variants ?? []).map((v) => ({
+      id: v.id,
+      attrs: v.attrs ?? {},
+      price: v.price,
+      salePrice: v.salePrice ?? undefined,
+      stock: v.stock,
+      sku: v.sku,
+    })),
+    status: item.status === "ACTIVE" ? "Active" : "Draft",
+    updatedAt: formattedDate,
+  };
+}
+
+interface ProductsContextValue {
+  products: SellerProduct[];
+  isLoading: boolean;
+  error: string | null;
+  refreshProducts: () => Promise<void>;
+  addProduct: (payload: CreateSellerProductPayload) => Promise<SellerProduct>;
+  toggleStatus: (id: string) => Promise<SellerProductStatus>;
+  duplicateProduct: (id: string) => Promise<SellerProduct>;
+  deleteProduct: (id: string) => Promise<void>;
 }
 
 const ProductsContext = createContext<ProductsContextValue | null>(null);
 
 export function ProductsProvider({ children }: { children: ReactNode }) {
-  const products = useSyncExternalStore(
-    subscribe,
-    readClientProducts,
-    getServerSnapshot
-  );
+  const { user, isLoading: isAuthLoading } = useSellerAuth();
+  const [products, setProducts] = useState<SellerProduct[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchProductsFromApi = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ products: ApiProduct[] }>(
+        "/seller/products",
+        { method: "GET" }
+      );
+      return {
+        products: (data.products ?? []).map(mapApiProduct),
+        error: null as string | null,
+      };
+    } catch (err) {
+      return {
+        products: [] as SellerProduct[],
+        error:
+          err instanceof ApiError
+            ? err.message
+            : "Could not load products.",
+      };
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthLoading) return;
+    if (!user || user.role !== "SELLER") {
+      return;
+    }
+
+    let active = true;
+    (async () => {
+      const result = await fetchProductsFromApi();
+      if (!active) return;
+      setProducts(result.products);
+      setError(result.error);
+      setIsLoading(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user, isAuthLoading, fetchProductsFromApi]);
+
+  const refreshProducts = useCallback(async () => {
+    if (!user || user.role !== "SELLER") return;
+    setIsLoading(true);
+    setError(null);
+    const result = await fetchProductsFromApi();
+    setProducts(result.products);
+    setError(result.error);
+    setIsLoading(false);
+  }, [user, fetchProductsFromApi]);
 
   const addProduct = useCallback(
-    (input: Omit<SellerProduct, "id" | "updatedAt">) => {
-      const current = readClientProducts();
-      const next: SellerProduct = {
-        ...input,
-        id: `prod-${Date.now()}`,
-        updatedAt: formatToday(),
-      };
-      writeClientProducts([next, ...current]);
+    async (payload: CreateSellerProductPayload): Promise<SellerProduct> => {
+      const data = await apiRequest<{ product: ApiProduct }>(
+        "/seller/products",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+      const mapped = mapApiProduct(data.product);
+      setProducts((prev) => [mapped, ...prev]);
+      return mapped;
     },
     []
   );
 
-  const toggleStatus = useCallback((id: string) => {
-    const current = readClientProducts();
-    writeClientProducts(
-      current.map((item) => {
-        if (item.id !== id) return item;
-        const nextStatus: SellerProductStatus =
-          item.status === "Active" ? "Draft" : "Active";
-        return { ...item, status: nextStatus, updatedAt: formatToday() };
-      })
-    );
-  }, []);
+  const toggleStatus = useCallback(
+    async (id: string): Promise<SellerProductStatus> => {
+      const current = products.find((p) => p.id === id);
+      const nextApiStatus = current?.status === "Active" ? "DRAFT" : "ACTIVE";
+      const data = await apiRequest<{ product: ApiProduct }>(
+        `/seller/products/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ status: nextApiStatus }),
+        }
+      );
+      const mapped = mapApiProduct(data.product);
+      setProducts((prev) =>
+        prev.map((item) => (item.id === id ? mapped : item))
+      );
+      return mapped.status;
+    },
+    [products]
+  );
 
-  const duplicateProduct = useCallback((id: string) => {
-    const current = readClientProducts();
-    const target = current.find((item) => item.id === id);
-    if (!target) return;
-    const copy: SellerProduct = {
-      ...target,
-      id: `prod-${Date.now()}`,
-      title: `${target.title} (Copy)`,
-      status: "Draft",
-      updatedAt: formatToday(),
-      variants: target.variants.map((variant, idx) => ({
-        ...variant,
-        id: `v-${Date.now()}-${idx}`,
-        sku: `${variant.sku}-COPY`,
-      })),
-    };
-    writeClientProducts([copy, ...current]);
-  }, []);
+  const duplicateProduct = useCallback(
+    async (id: string): Promise<SellerProduct> => {
+      const data = await apiRequest<{ product: ApiProduct }>(
+        `/seller/products/${id}/duplicate`,
+        { method: "POST" }
+      );
+      const mapped = mapApiProduct(data.product);
+      setProducts((prev) => [mapped, ...prev]);
+      return mapped;
+    },
+    []
+  );
 
-  const deleteProduct = useCallback((id: string) => {
-    const current = readClientProducts();
-    writeClientProducts(current.filter((item) => item.id !== id));
+  const deleteProduct = useCallback(async (id: string): Promise<void> => {
+    await apiRequest<{ message: string }>(`/seller/products/${id}`, {
+      method: "DELETE",
+    });
+    setProducts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const value = useMemo<ProductsContextValue>(
     () => ({
       products,
+      isLoading,
+      error,
+      refreshProducts,
       addProduct,
       toggleStatus,
       duplicateProduct,
       deleteProduct,
     }),
-    [products, addProduct, toggleStatus, duplicateProduct, deleteProduct]
+    [
+      products,
+      isLoading,
+      error,
+      refreshProducts,
+      addProduct,
+      toggleStatus,
+      duplicateProduct,
+      deleteProduct,
+    ]
   );
 
   return (

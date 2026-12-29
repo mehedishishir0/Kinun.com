@@ -46,7 +46,7 @@ export interface SellerOrder {
   updatedBy: OrderStatusActor;
 }
 
-export type AttributeInputType = "select" | "text";
+export type AttributeInputType = "select" | "text" | "number" | "date";
 
 export interface VariantAttributeDef {
   key: string;
@@ -72,6 +72,33 @@ export interface CategorySchema {
 
 export type SellerProductStatus = "Active" | "Draft";
 
+export type StoreStatus = "PENDING" | "APPROVED" | "SUSPENDED" | "REJECTED";
+
+export interface SellerStore {
+  id: string;
+  userId: string;
+  name: string;
+  slug: string;
+  tagline: string | null;
+  logoUrl: string | null;
+  coverUrl: string | null;
+  address: string | null;
+  city: string | null;
+  phone: string | null;
+  email: string | null;
+  businessHours: string | null;
+  status: StoreStatus;
+  rejectionReason: string | null;
+  approvedAt: string | null;
+  suspendedAt: string | null;
+  isPaused: boolean;
+  pausedAt: string | null;
+  rating: number;
+  reviewCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SellerProductVariant {
   id: string;
   attrs: Record<string, string>;
@@ -95,4 +122,28 @@ export interface SellerProduct {
   variants: SellerProductVariant[];
   status: SellerProductStatus;
   updatedAt: string;
+}
+
+export interface ProductImageUpload {
+  url: string;
+  publicId?: string | null;
+}
+
+export interface CreateSellerProductPayload {
+  title: string;
+  brand?: string;
+  categoryId: string;
+  description?: string;
+  images: ProductImageUpload[];
+  specs: Record<string, string>;
+  hasVariants: boolean;
+  variantOptions: Record<string, string[]>;
+  variants: {
+    attrs: Record<string, string>;
+    price: number;
+    salePrice?: number | null;
+    stock: number;
+    sku: string;
+  }[];
+  status: "ACTIVE" | "DRAFT";
 }

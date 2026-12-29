@@ -1,20 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  AlertCircle,
+  Check,
   ChevronDown,
   Copy,
+  Loader2,
   Package,
   Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { useSellerProducts } from "@/components/products/ProductsContext";
-import { CATEGORY_SCHEMAS } from "@/data/products";
+import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
-import type { SellerProduct } from "@/types/seller";
+import type { CategorySchema, SellerProduct } from "@/types/seller";
 
 type FilterTab = "All" | "Active" | "Draft" | "Out of Stock";
 
@@ -26,7 +30,7 @@ function getTotalStock(product: SellerProduct): number {
 
 function getPriceRangeLabel(product: SellerProduct): string {
   const prices = product.variants
-    .map((v) => v.salePrice && v.salePrice > 0 ? v.salePrice : v.price)
+    .map((v) => (v.salePrice && v.salePrice > 0 ? v.salePrice : v.price))
     .filter((p) => p > 0);
   if (prices.length === 0) return formatTaka(0);
   const min = Math.min(...prices);
@@ -35,12 +39,93 @@ function getPriceRangeLabel(product: SellerProduct): string {
 }
 
 export function ProductsListClient() {
-  const { products, toggleStatus, duplicateProduct, deleteProduct } =
-    useSellerProducts();
+  const {
+    products,
+    isLoading,
+    error,
+    refreshProducts,
+    toggleStatus,
+    duplicateProduct,
+    deleteProduct,
+  } = useSellerProducts();
 
+  const [categories, setCategories] = useState<CategorySchema[]>([]);
   const [tab, setTab] = useState<FilterTab>("All");
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const notify = useCallback((tone: "success" | "error", message: string) => {
+    setToast({ tone, message });
+    window.setTimeout(() => setToast(null), 3000);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data = await apiRequest<{ categories: CategorySchema[] }>(
+          "/categories",
+          { method: "GET" }
+        );
+        if (active) setCategories(data.categories ?? []);
+      } catch {
+        // Non-fatal: dropdown falls back to "All Categories"
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleStatus = async (product: SellerProduct) => {
+    setBusyId(product.id);
+    try {
+      const next = await toggleStatus(product.id);
+      notify("success", `Product set to ${next}.`);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not update status."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDuplicate = async (product: SellerProduct) => {
+    setBusyId(product.id);
+    try {
+      await duplicateProduct(product.id);
+      notify("success", "Product duplicated as Draft.");
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not duplicate product."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (product: SellerProduct) => {
+    setBusyId(product.id);
+    try {
+      await deleteProduct(product.id);
+      notify("success", "Product deleted.");
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not delete product."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const filteredProducts = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -129,7 +214,7 @@ export function ProductsListClient() {
               className="h-9 w-full cursor-pointer appearance-none border border-border-strong bg-surface pl-3 pr-8 text-[13px] font-medium text-primary focus:border-primary focus:outline-none"
             >
               <option value="all">All Categories</option>
-              {CATEGORY_SCHEMAS.map((cat) => (
+              {categories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
                   {cat.name}
                 </option>
@@ -142,6 +227,22 @@ export function ProductsListClient() {
           </div>
         </div>
       </div>
+
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-error/30 bg-error-container px-4 py-3 text-[13px] text-error-text">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void refreshProducts()}
+            className="cursor-pointer border border-error/40 bg-surface px-3 py-1 text-[12px] font-semibold text-primary hover:border-primary"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Product Table */}
       <section className="w-full overflow-hidden border border-border bg-surface shadow-card">
@@ -159,19 +260,37 @@ export function ProductsListClient() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredProducts.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-14 text-center text-[13px] text-on-surface-muted"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Loading products...</span>
+                    </span>
+                  </td>
+                </tr>
+              ) : filteredProducts.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
                     className="px-5 py-14 text-center text-[14px] text-on-surface-muted"
                   >
-                    No products match your filter.
+                    {products.length === 0
+                      ? "No products yet. Click Add Product to create your first listing."
+                      : "No products match your filter."}
                   </td>
                 </tr>
               ) : (
                 filteredProducts.map((product) => {
                   const totalStock = getTotalStock(product);
                   const cover = product.images[0];
+                  const isBusy = busyId === product.id;
 
                   return (
                     <tr
@@ -191,7 +310,11 @@ export function ProductsListClient() {
                                 className="object-cover"
                               />
                             ) : (
-                              <Package className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                              <Package
+                                className="h-4 w-4"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
                             )}
                           </div>
                           <div className="min-w-0">
@@ -234,9 +357,10 @@ export function ProductsListClient() {
                       <td className="px-5 py-3.5">
                         <button
                           type="button"
-                          onClick={() => toggleStatus(product.id)}
+                          disabled={isBusy}
+                          onClick={() => void handleToggleStatus(product)}
                           title="Click to toggle Active / Draft"
-                          className={`cursor-pointer px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] transition-opacity hover:opacity-80 ${
+                          className={`cursor-pointer px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-60 ${
                             product.status === "Active"
                               ? "bg-success-container text-success-text"
                               : "bg-primary-container text-primary"
@@ -250,21 +374,30 @@ export function ProductsListClient() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => duplicateProduct(product.id)}
+                            disabled={isBusy}
+                            onClick={() => void handleDuplicate(product)}
                             aria-label={`Duplicate ${product.title}`}
                             title="Duplicate"
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-primary hover:text-primary"
+                            className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-primary hover:text-primary disabled:opacity-50"
                           >
                             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => deleteProduct(product.id)}
+                            disabled={isBusy}
+                            onClick={() => void handleDelete(product)}
                             aria-label={`Delete ${product.title}`}
                             title="Delete"
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-error/40 hover:text-error"
+                            className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-error/40 hover:text-error disabled:opacity-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                            )}
                           </button>
                         </div>
                       </td>
@@ -276,6 +409,34 @@ export function ProductsListClient() {
           </table>
         </div>
       </section>
+
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-3 border px-4 py-3 text-[13px] font-medium shadow-card-hover sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-sm ${
+            toast.tone === "success"
+              ? "border-success/20 bg-success-container text-success-text"
+              : "border-error/20 bg-error-container text-error-text"
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">
+            {toast.tone === "success" ? (
+              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{toast.message}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss"
+            className="cursor-pointer opacity-70 hover:opacity-100"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

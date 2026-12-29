@@ -1,12 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
+  AlertCircle,
   BadgeCheck,
   Ban,
   Check,
+  Clock,
   Eye,
+  Loader2,
   Mail,
   MapPin,
   MessageSquare,
@@ -16,41 +20,144 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { INITIAL_ADMIN_SELLERS } from "@/data/sellers";
-import { formatTaka } from "@/lib/format";
-import type { AdminSeller, AdminSellerStatus } from "@/types/admin";
+import { ApiError, apiRequest } from "@/lib/api";
+import type { AdminStoreLifecycleStatus } from "@/types/admin";
 
-const STATUS_TABS: ("All" | AdminSellerStatus)[] = [
-  "All",
-  "Pending",
-  "Approved",
-  "Suspended",
-  "Rejected",
+interface ApiAdminSeller {
+  id: string;
+  userId: string;
+  name: string;
+  slug: string;
+  initials: string;
+  logoUrl: string | null;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string | null;
+  ownerVerified: boolean;
+  email: string;
+  phone: string;
+  address: string;
+  city: string | null;
+  businessHours: string | null;
+  joinedAt: string;
+  status: AdminStoreLifecycleStatus;
+  rejectionReason: string | null;
+  approvedAt: string | null;
+  suspendedAt: string | null;
+  isPaused: boolean;
+  rating: number;
+  reviewCount: number;
+  productCount: number;
+  topProducts: { id: string; title: string; sold: number; stock: number }[];
+}
+
+const STATUS_TABS: ("ALL" | AdminStoreLifecycleStatus)[] = [
+  "ALL",
+  "PENDING",
+  "APPROVED",
+  "SUSPENDED",
+  "REJECTED",
 ];
 
-const STATUS_BADGE_CLASSES: Record<AdminSellerStatus, string> = {
-  Approved: "bg-success-container text-success-text",
-  Pending: "bg-accent-container text-on-accent-container",
-  Suspended: "bg-surface-subtle text-on-surface-muted border border-border",
-  Rejected: "bg-error-container text-error-text",
+const STATUS_LABELS: Record<"ALL" | AdminStoreLifecycleStatus, string> = {
+  ALL: "All",
+  PENDING: "Pending",
+  APPROVED: "Approved",
+  SUSPENDED: "Suspended",
+  REJECTED: "Rejected",
 };
 
+const STATUS_BADGE_CLASSES: Record<AdminStoreLifecycleStatus, string> = {
+  APPROVED: "bg-success-container text-success-text",
+  PENDING: "bg-accent-container text-on-accent-container",
+  SUSPENDED: "bg-surface-subtle text-on-surface-muted border border-border",
+  REJECTED: "bg-error-container text-error-text",
+};
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function AdminSellersClient() {
-  const [sellers, setSellers] = useState<AdminSeller[]>(INITIAL_ADMIN_SELLERS);
-  const [activeTab, setActiveTab] = useState<"All" | AdminSellerStatus>("All");
+  const [sellers, setSellers] = useState<ApiAdminSeller[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<
+    "ALL" | AdminStoreLifecycleStatus
+  >("ALL");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  // Optional reason prompt for Reject / Suspend
+  const [pendingAction, setPendingAction] = useState<
+    "REJECTED" | "SUSPENDED" | null
+  >(null);
+  const [reasonInput, setReasonInput] = useState("");
+
+  const [toast, setToast] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const notify = useCallback((tone: "success" | "error", message: string) => {
+    setToast({ tone, message });
+    window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const loadSellers = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ sellers: ApiAdminSeller[] }>(
+        "/admin/sellers",
+        { method: "GET" }
+      );
+      return { sellers: data.sellers ?? [], error: null as string | null };
+    } catch (err) {
+      return {
+        sellers: [] as ApiAdminSeller[],
+        error:
+          err instanceof ApiError ? err.message : "Could not load sellers.",
+      };
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const result = await loadSellers();
+      if (!active) return;
+      setSellers(result.sellers);
+      setLoadError(result.error);
+      setIsLoading(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadSellers]);
+
+  const handleRetry = async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    const result = await loadSellers();
+    setSellers(result.sellers);
+    setLoadError(result.error);
+    setIsLoading(false);
+  };
 
   const pendingCount = useMemo(
-    () => sellers.filter((s) => s.status === "Pending").length,
+    () => sellers.filter((s) => s.status === "PENDING").length,
     [sellers]
   );
 
   const filteredSellers = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return sellers.filter((seller) => {
-      if (activeTab !== "All" && seller.status !== activeTab) return false;
+      if (activeTab !== "ALL" && seller.status !== activeTab) return false;
       if (needle) {
         const hay =
           `${seller.name} ${seller.ownerName} ${seller.email} ${seller.phone}`.toLowerCase();
@@ -65,19 +172,48 @@ export function AdminSellersClient() {
     [sellers, selectedId]
   );
 
-  const notify = (message: string) => {
-    setToast(message);
-    window.setTimeout(() => setToast(null), 2600);
+  const closeModal = () => {
+    setSelectedId(null);
+    setPendingAction(null);
+    setReasonInput("");
   };
 
-  const updateStatus = (id: string, nextStatus: AdminSellerStatus) => {
-    setSellers((prev) =>
-      prev.map((seller) =>
-        seller.id === id ? { ...seller, status: nextStatus } : seller
-      )
-    );
-    const target = sellers.find((s) => s.id === id);
-    notify(`${target?.name ?? "Seller"} marked as ${nextStatus}.`);
+  const updateStatus = async (
+    id: string,
+    nextStatus: AdminStoreLifecycleStatus,
+    rejectionReason?: string
+  ) => {
+    setUpdatingId(id);
+    try {
+      const data = await apiRequest<{ seller: ApiAdminSeller }>(
+        `/admin/sellers/${id}/status`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: nextStatus,
+            rejectionReason: rejectionReason?.trim() || undefined,
+          }),
+        }
+      );
+      setSellers((prev) =>
+        prev.map((s) => (s.id === id ? data.seller : s))
+      );
+      setPendingAction(null);
+      setReasonInput("");
+      notify(
+        "success",
+        `${data.seller.name} marked as ${STATUS_LABELS[nextStatus]}. Notification email sent.`
+      );
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError
+          ? err.message
+          : "Could not update seller status."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   return (
@@ -113,7 +249,7 @@ export function AdminSellersClient() {
                     : "border-border bg-surface text-on-surface-muted hover:border-primary hover:text-primary"
                 }`}
               >
-                {tab}
+                {STATUS_LABELS[tab]}
               </button>
             );
           })}
@@ -135,6 +271,22 @@ export function AdminSellersClient() {
         </div>
       </div>
 
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-error/30 bg-error-container px-4 py-3 text-[13px] text-error-text">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{loadError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleRetry()}
+            className="cursor-pointer border border-error/40 bg-surface px-3 py-1 text-[12px] font-semibold text-primary hover:border-primary"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Sellers Table */}
       <section className="w-full overflow-hidden border border-border bg-surface shadow-card">
         <div className="overflow-x-auto">
@@ -142,22 +294,36 @@ export function AdminSellersClient() {
             <thead className="border-b border-border bg-surface-subtle/60 text-[12px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
               <tr>
                 <th className="px-5 py-3.5">Seller</th>
+                <th className="px-5 py-3.5">Owner</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5">Products</th>
-                <th className="px-5 py-3.5">Completed</th>
-                <th className="px-5 py-3.5">Earnings</th>
                 <th className="px-5 py-3.5">Rating</th>
+                <th className="px-5 py-3.5">Joined</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredSellers.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-14 text-center text-[13px] text-on-surface-muted"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Loading sellers...</span>
+                    </span>
+                  </td>
+                </tr>
+              ) : filteredSellers.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
                     className="px-5 py-14 text-center text-[14px] text-on-surface-muted"
                   >
-                    No sellers found.
+                    {sellers.length === 0
+                      ? "No sellers have registered yet."
+                      : "No sellers found for this filter."}
                   </td>
                 </tr>
               ) : (
@@ -168,8 +334,19 @@ export function AdminSellersClient() {
                   >
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">
-                          {seller.initials}
+                        <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden bg-primary text-[12px] font-semibold text-on-primary">
+                          {seller.logoUrl ? (
+                            <Image
+                              src={seller.logoUrl}
+                              alt={seller.name}
+                              fill
+                              unoptimized
+                              sizes="40px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            seller.initials
+                          )}
                         </span>
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-primary">
@@ -183,27 +360,39 @@ export function AdminSellersClient() {
                     </td>
 
                     <td className="px-5 py-3.5">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] ${STATUS_BADGE_CLASSES[seller.status]}`}
-                      >
-                        {seller.status}
-                      </span>
+                      <div className="flex flex-col">
+                        <span className="font-medium text-primary">
+                          {seller.ownerName}
+                        </span>
+                        <span className="text-[11px] text-on-surface-muted">
+                          {seller.ownerVerified
+                            ? "Email verified"
+                            : "Email unverified"}
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-3.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] ${STATUS_BADGE_CLASSES[seller.status]}`}
+                        >
+                          {STATUS_LABELS[seller.status]}
+                        </span>
+                        {seller.isPaused && (
+                          <span className="bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-on-surface-muted">
+                            Paused
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     <td className="px-5 py-3.5 text-on-surface tabular-nums">
                       {seller.productCount}
                     </td>
 
-                    <td className="px-5 py-3.5 text-on-surface tabular-nums">
-                      {seller.completedOrders}
-                    </td>
-
-                    <td className="px-5 py-3.5 font-semibold text-primary tabular-nums">
-                      {formatTaka(seller.totalEarnings)}
-                    </td>
-
                     <td className="px-5 py-3.5 tabular-nums">
-                      {seller.rating === "—" ? (
+                      {seller.rating <= 0 ? (
                         <span className="text-on-surface-muted">—</span>
                       ) : (
                         <span className="inline-flex items-center gap-1 font-medium text-primary">
@@ -211,30 +400,53 @@ export function AdminSellersClient() {
                             className="h-3.5 w-3.5 fill-accent text-accent"
                             aria-hidden="true"
                           />
-                          <span>{seller.rating}</span>
+                          <span>{seller.rating.toFixed(1)}</span>
                         </span>
                       )}
                     </td>
 
+                    <td className="whitespace-nowrap px-5 py-3.5 text-[12px] text-on-surface-muted tabular-nums">
+                      {formatDate(seller.joinedAt)}
+                    </td>
+
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        <Link
-                          href={`/messages?seller=${seller.id}`}
-                          aria-label={`Message ${seller.name}`}
-                          title="Message seller"
-                          className="inline-flex h-8 w-8 items-center justify-center border border-border bg-surface text-on-surface-muted transition-colors hover:border-primary hover:text-primary"
-                        >
-                          <MessageSquare className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                        </Link>
+                        {seller.status === "PENDING" && (
+                          <button
+                            type="button"
+                            disabled={updatingId === seller.id}
+                            onClick={() =>
+                              void updateStatus(seller.id, "APPROVED")
+                            }
+                            aria-label={`Approve ${seller.name}`}
+                            title="Approve seller"
+                            className="inline-flex h-8 cursor-pointer items-center gap-1 bg-success px-2.5 text-[11px] font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-60"
+                          >
+                            {updatingId === seller.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Check className="h-3 w-3" />
+                            )}
+                            <span>Approve</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
-                          onClick={() => setSelectedId(seller.id)}
+                          onClick={() => {
+                            setPendingAction(null);
+                            setReasonInput("");
+                            setSelectedId(seller.id);
+                          }}
                           aria-label={`View ${seller.name}`}
-                          title="View details"
+                          title="Review details"
                           className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary transition-colors hover:border-primary hover:bg-primary hover:text-on-primary"
                         >
-                          <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          <Eye
+                            className="h-4 w-4"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
                         </button>
                       </div>
                     </td>
@@ -246,20 +458,35 @@ export function AdminSellersClient() {
         </div>
       </section>
 
-      {/* Seller Details Modal */}
+      {/* Seller Details & Review Modal */}
       {selectedSeller && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-primary/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label={selectedSeller.name}
+          onClick={closeModal}
         >
-          <div className="flex max-h-[90vh] w-full max-w-[680px] flex-col overflow-hidden border border-border border-t-2 border-t-primary bg-surface shadow-card-hover">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90vh] w-full max-w-[680px] flex-col overflow-hidden border border-border border-t-2 border-t-primary bg-surface shadow-card-hover"
+          >
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
               <div className="flex min-w-0 items-center gap-3.5">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-primary text-[15px] font-semibold text-on-primary">
-                  {selectedSeller.initials}
+                <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden bg-primary text-[15px] font-semibold text-on-primary">
+                  {selectedSeller.logoUrl ? (
+                    <Image
+                      src={selectedSeller.logoUrl}
+                      alt={selectedSeller.name}
+                      fill
+                      unoptimized
+                      sizes="48px"
+                      className="object-cover"
+                    />
+                  ) : (
+                    selectedSeller.initials
+                  )}
                 </span>
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -269,28 +496,19 @@ export function AdminSellersClient() {
                     <span
                       className={`px-2 py-0.5 text-[11px] font-semibold leading-[14px] ${STATUS_BADGE_CLASSES[selectedSeller.status]}`}
                     >
-                      {selectedSeller.status}
+                      {STATUS_LABELS[selectedSeller.status]}
                     </span>
                   </div>
                   <p className="text-[12px] text-on-surface-muted tabular-nums">
                     {selectedSeller.ownerName} &middot; Joined{" "}
-                    {selectedSeller.joinedAt}
-                    {selectedSeller.rating !== "—" && (
-                      <>
-                        {" "}
-                        &middot;{" "}
-                        <span className="font-semibold text-primary">
-                          {selectedSeller.rating} ★
-                        </span>
-                      </>
-                    )}
+                    {formatDate(selectedSeller.joinedAt)}
                   </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedId(null)}
+                onClick={closeModal}
                 aria-label="Close modal"
                 className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-border text-on-surface-muted transition-colors hover:border-primary hover:text-primary"
               >
@@ -299,37 +517,10 @@ export function AdminSellersClient() {
             </div>
 
             {/* Modal Body */}
-            <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
-              {/* Unified Hairline KPI Strip */}
-              <div className="grid grid-cols-2 divide-y divide-border border border-border bg-background sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-                <div className="px-4 py-3.5 tabular-nums">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                    Earnings
-                  </p>
-                  <p className="mt-1 text-[17px] font-semibold text-primary">
-                    {formatTaka(selectedSeller.totalEarnings)}
-                  </p>
-                </div>
-
-                <div className="px-4 py-3.5 tabular-nums">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                    Completed
-                  </p>
-                  <p className="mt-1 text-[17px] font-semibold text-success-text">
-                    {selectedSeller.completedOrders}
-                  </p>
-                </div>
-
-                <div className="px-4 py-3.5 tabular-nums">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                    Cancelled
-                  </p>
-                  <p className="mt-1 text-[17px] font-semibold text-error-text">
-                    {selectedSeller.cancelledOrders}
-                  </p>
-                </div>
-
-                <div className="px-4 py-3.5 tabular-nums">
+            <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+              {/* KPI Strip */}
+              <div className="grid grid-cols-3 divide-x divide-border border border-border bg-background tabular-nums">
+                <div className="px-4 py-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
                     Products
                   </p>
@@ -337,16 +528,47 @@ export function AdminSellersClient() {
                     {selectedSeller.productCount}
                   </p>
                 </div>
+                <div className="px-4 py-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+                    Rating
+                  </p>
+                  <p className="mt-1 text-[17px] font-semibold text-primary">
+                    {selectedSeller.rating > 0
+                      ? `${selectedSeller.rating.toFixed(1)} ★`
+                      : "—"}
+                  </p>
+                </div>
+                <div className="px-4 py-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+                    Email Status
+                  </p>
+                  <p
+                    className={`mt-1 text-[13px] font-semibold ${
+                      selectedSeller.ownerVerified
+                        ? "text-success-text"
+                        : "text-on-accent-container"
+                    }`}
+                  >
+                    {selectedSeller.ownerVerified ? "Verified" : "Unverified"}
+                  </p>
+                </div>
               </div>
 
-              {/* Essential Store Info */}
+              {selectedSeller.rejectionReason && (
+                <div className="border border-error/25 bg-error-container px-4 py-3 text-[13px] text-error-text">
+                  <span className="font-semibold">Previous reason:</span>{" "}
+                  {selectedSeller.rejectionReason}
+                </div>
+              )}
+
+              {/* Store Contact Details */}
               <dl className="grid grid-cols-1 gap-x-6 gap-y-4 border-b border-border pb-5 text-[13px] sm:grid-cols-2">
                 <div className="flex flex-col gap-0.5">
                   <dt className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
                     <Mail className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Email</span>
                   </dt>
-                  <dd className="font-medium text-primary">
+                  <dd className="break-all font-medium text-primary">
                     {selectedSeller.email}
                   </dd>
                 </div>
@@ -373,23 +595,31 @@ export function AdminSellersClient() {
 
                 <div className="flex flex-col gap-0.5">
                   <dt className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                    <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Plan</span>
+                    {selectedSeller.businessHours ? (
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {selectedSeller.businessHours
+                        ? "Business Hours"
+                        : "Store Slug"}
+                    </span>
                   </dt>
                   <dd className="font-medium text-primary">
-                    {selectedSeller.subscriptionPlan}
+                    {selectedSeller.businessHours || selectedSeller.slug}
                   </dd>
                 </div>
               </dl>
 
-              {/* Top Selling Products */}
+              {/* Products Summary */}
               <div className="flex flex-col gap-2.5">
                 <h3 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-primary">
-                  Top Products
+                  Store Products
                 </h3>
                 {selectedSeller.topProducts.length === 0 ? (
                   <p className="border border-border bg-background px-4 py-4 text-[13px] text-on-surface-muted">
-                    No sales yet.
+                    No products listed yet.
                   </p>
                 ) : (
                   <div className="overflow-hidden border border-border">
@@ -397,21 +627,21 @@ export function AdminSellersClient() {
                       <thead className="border-b border-border bg-surface-subtle/60 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
                         <tr>
                           <th className="px-4 py-2.5">Product</th>
-                          <th className="px-3 py-2.5 text-center">Sold</th>
-                          <th className="px-4 py-2.5 text-right">Revenue</th>
+                          <th className="px-3 py-2.5 text-center">Stock</th>
+                          <th className="px-4 py-2.5 text-right">Sold</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border tabular-nums">
                         {selectedSeller.topProducts.map((prod) => (
-                          <tr key={prod.title}>
+                          <tr key={prod.id}>
                             <td className="px-4 py-2.5 font-medium text-primary">
                               {prod.title}
                             </td>
                             <td className="px-3 py-2.5 text-center text-on-surface-muted">
-                              {prod.sold}
+                              {prod.stock}
                             </td>
                             <td className="px-4 py-2.5 text-right font-semibold text-primary">
-                              {formatTaka(prod.revenue)}
+                              {prod.sold}
                             </td>
                           </tr>
                         ))}
@@ -420,38 +650,104 @@ export function AdminSellersClient() {
                   </div>
                 )}
               </div>
+
+              {/* Optional Reason Box for Reject / Suspend */}
+              {pendingAction && (
+                <div className="flex flex-col gap-2.5 border border-error/30 bg-error-container/60 p-4">
+                  <p className="text-[12px] font-semibold text-error-text">
+                    {pendingAction === "REJECTED"
+                      ? "Reason for rejection (optional — sent via email):"
+                      : "Reason for suspension (optional — sent via email):"}
+                  </p>
+                  <input
+                    type="text"
+                    value={reasonInput}
+                    onChange={(e) => setReasonInput(e.target.value)}
+                    placeholder="e.g. Please provide a valid business address and phone number."
+                    className="h-10 border border-border-strong bg-surface px-3 text-[13px] focus:border-error focus:outline-none"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={updatingId === selectedSeller.id}
+                      onClick={() => {
+                        setPendingAction(null);
+                        setReasonInput("");
+                      }}
+                      className="h-8 cursor-pointer border border-border-strong bg-surface px-3 text-[12px] font-medium text-primary"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingId === selectedSeller.id}
+                      onClick={() =>
+                        void updateStatus(
+                          selectedSeller.id,
+                          pendingAction,
+                          reasonInput
+                        )
+                      }
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 bg-error px-3 text-[12px] font-semibold text-on-primary disabled:opacity-60"
+                    >
+                      {updatingId === selectedSeller.id && (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      )}
+                      <span>
+                        Confirm{" "}
+                        {pendingAction === "REJECTED" ? "Reject" : "Suspend"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Pinned Footer Actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-subtle/50 px-6 py-4">
               <div className="flex flex-wrap items-center gap-2">
-                {selectedSeller.status !== "Approved" && (
+                {selectedSeller.status !== "APPROVED" && (
                   <button
                     type="button"
-                    onClick={() => updateStatus(selectedSeller.id, "Approved")}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 bg-success px-4 text-[12px] font-semibold text-on-primary transition-opacity hover:opacity-90"
+                    disabled={updatingId === selectedSeller.id}
+                    onClick={() =>
+                      void updateStatus(selectedSeller.id, "APPROVED")
+                    }
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 bg-success px-4 text-[12px] font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-60"
                   >
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    {updatingId === selectedSeller.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
                     <span>Approve</span>
                   </button>
                 )}
 
-                {selectedSeller.status === "Pending" && (
+                {selectedSeller.status === "PENDING" && !pendingAction && (
                   <button
                     type="button"
-                    onClick={() => updateStatus(selectedSeller.id, "Rejected")}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 bg-error px-4 text-[12px] font-semibold text-on-primary transition-opacity hover:opacity-90"
+                    disabled={updatingId === selectedSeller.id}
+                    onClick={() => {
+                      setPendingAction("REJECTED");
+                      setReasonInput("");
+                    }}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 bg-error px-4 text-[12px] font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-60"
                   >
                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Reject</span>
                   </button>
                 )}
 
-                {selectedSeller.status === "Approved" && (
+                {selectedSeller.status === "APPROVED" && !pendingAction && (
                   <button
                     type="button"
-                    onClick={() => updateStatus(selectedSeller.id, "Suspended")}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 border border-error/40 bg-error-container px-4 text-[12px] font-semibold text-error-text hover:border-error"
+                    disabled={updatingId === selectedSeller.id}
+                    onClick={() => {
+                      setPendingAction("SUSPENDED");
+                      setReasonInput("");
+                    }}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 border border-error/40 bg-error-container px-4 text-[12px] font-semibold text-error-text hover:border-error disabled:opacity-60"
                   >
                     <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Suspend</span>
@@ -462,7 +758,7 @@ export function AdminSellersClient() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedId(null)}
+                  onClick={closeModal}
                   className="h-9 cursor-pointer border border-border-strong bg-surface px-4 text-[12px] font-medium text-primary hover:border-primary"
                 >
                   Close
@@ -484,11 +780,19 @@ export function AdminSellersClient() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-3 border border-success/20 bg-success-container px-4 py-3 text-[13px] font-medium text-success-text shadow-card-hover sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-sm"
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-3 border px-4 py-3 text-[13px] font-medium shadow-card-hover sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-sm ${
+            toast.tone === "success"
+              ? "border-success/20 bg-success-container text-success-text"
+              : "border-error/20 bg-error-container text-error-text"
+          }`}
         >
           <span className="inline-flex items-center gap-2">
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{toast}</span>
+            {toast.tone === "success" ? (
+              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{toast.message}</span>
           </span>
           <button
             type="button"

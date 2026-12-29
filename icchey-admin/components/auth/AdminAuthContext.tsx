@@ -54,39 +54,12 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       setUser(profile);
       setAccessError(null);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        setUser(null);
-        setAccessError(ADMIN_DENIED_MESSAGE);
-        return;
-      }
-
-      if (error instanceof ApiError && error.status === 401) {
-        try {
-          await apiRequest("/auth/refresh", { method: "POST" });
-          const profile = await apiRequest<AdminUser>("/auth/admin/me", {
-            method: "GET",
-          });
-          if (profile.role === "ADMIN") {
-            setUser(profile);
-            setAccessError(null);
-            return;
-          }
-          setUser(null);
-          setAccessError(ADMIN_DENIED_MESSAGE);
-          return;
-        } catch (refreshError) {
-          setUser(null);
-          if (refreshError instanceof ApiError && refreshError.status === 403) {
-            setAccessError(ADMIN_DENIED_MESSAGE);
-          } else {
-            setAccessError(null);
-          }
-          return;
-        }
-      }
-
       setUser(null);
-      setAccessError(null);
+      if (error instanceof ApiError && error.status === 403) {
+        setAccessError(ADMIN_DENIED_MESSAGE);
+      } else {
+        setAccessError(null);
+      }
     }
   }, []);
 

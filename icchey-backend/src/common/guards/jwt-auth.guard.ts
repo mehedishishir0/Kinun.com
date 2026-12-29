@@ -8,6 +8,12 @@ import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import type { Request } from "express";
 import type { JwtPayload } from "../../auth/interfaces/auth.interface";
+import {
+  getAccessCookieName,
+  hasExplicitAuthScope,
+  LEGACY_ACCESS_COOKIE_NAME,
+  resolveAuthScope,
+} from "../../auth/token.service";
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -44,7 +50,19 @@ export class JwtAuthGuard implements CanActivate {
       return authHeader.slice(7).trim();
     }
 
-    const cookieToken = request.cookies?.access_token as string | undefined;
-    return cookieToken || null;
+    const scope = resolveAuthScope(request);
+    const scopedToken = request.cookies?.[getAccessCookieName(scope)] as
+      | string
+      | undefined;
+    if (scopedToken) return scopedToken;
+
+    if (!hasExplicitAuthScope(request)) {
+      const legacyToken = request.cookies?.[LEGACY_ACCESS_COOKIE_NAME] as
+        | string
+        | undefined;
+      return legacyToken || null;
+    }
+
+    return null;
   }
 }

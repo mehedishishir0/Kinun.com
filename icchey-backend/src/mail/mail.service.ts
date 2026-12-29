@@ -10,6 +10,29 @@ interface SendOtpEmailInput {
   expiresInMinutes: number;
 }
 
+interface SendSellerVerifiedEmailInput {
+  to: string;
+  firstName: string;
+  storeName?: string | null;
+}
+
+interface SendSellerStatusEmailInput {
+  to: string;
+  firstName: string;
+  storeName: string;
+  status: "APPROVED" | "REJECTED" | "SUSPENDED";
+  reason?: string | null;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -105,6 +128,191 @@ export class MailService {
     await this.transporter.sendMail({
       from: this.fromAddress,
       to: input.to,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  async sendSellerVerifiedPendingEmail(
+    input: SendSellerVerifiedEmailInput
+  ): Promise<void> {
+    const safeName = escapeHtml(input.firstName);
+    const storeLabel = input.storeName?.trim() || "your store";
+    const safeStore = escapeHtml(storeLabel);
+    const subject = "Email verified — Your Icchey seller account is under review";
+
+    const text = [
+      `Congratulations ${input.firstName}!`,
+      "",
+      `Your email address has been successfully verified and your seller account for ${storeLabel} is now submitted for review.`,
+      "",
+      "Our admin team is reviewing your store details. Please wait a little while — you will receive another email as soon as your store is approved so you can start selling on Icchey.",
+      "",
+      "Thank you for joining Icchey!",
+      "— Icchey Team",
+    ].join("\n");
+
+    const html = `
+      <div style="background:#FAF8F5;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#1F2937;">
+        <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E2D8;padding:32px;">
+          <div style="font-size:20px;font-weight:600;color:#0F172A;margin-bottom:4px;">Icchey</div>
+          <div style="height:2px;width:40px;background:#C8A24A;margin-bottom:24px;"></div>
+          <div style="display:inline-block;background:#F5EEDB;color:#0F172A;font-size:11px;font-weight:600;padding:4px 10px;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:14px;">
+            Pending Admin Approval
+          </div>
+          <h1 style="font-size:20px;font-weight:600;color:#0F172A;margin:0 0 12px;">Congratulations, ${safeName}!</h1>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 14px;color:#4B5563;">
+            Your seller email has been successfully verified and your store <strong>${safeStore}</strong> is now in our review queue.
+          </p>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 20px;color:#4B5563;">
+            Please wait a short while while our admin team reviews and approves your account. We will notify you by email the moment your dashboard is unlocked.
+          </p>
+          <div style="background:#FAF8F5;border:1px solid #E7E2D8;padding:14px 16px;font-size:12px;line-height:1.5;color:#4B5563;">
+            Once approved, you will be able to add products, manage inventory, and start receiving orders on Icchey.
+          </div>
+          <p style="font-size:12px;line-height:1.5;margin:20px 0 0;color:#6B7280;">
+            — Icchey Team
+          </p>
+        </div>
+      </div>
+    `;
+
+    await this.dispatchEmail(input.to, subject, text, html, "seller-verified-pending");
+  }
+
+  async sendSellerStatusEmail(input: SendSellerStatusEmailInput): Promise<void> {
+    const safeName = escapeHtml(input.firstName);
+    const safeStore = escapeHtml(input.storeName);
+    const sellerPortalUrl =
+      this.config.get<string>("SELLER_PORTAL_URL")?.trim() ||
+      "http://localhost:3001";
+
+    if (input.status === "APPROVED") {
+      const subject = "Congratulations! Your Icchey seller account is approved";
+      const text = [
+        `Congratulations ${input.firstName}!`,
+        "",
+        `Great news — our admin team has approved your store "${input.storeName}".`,
+        "You now have full access to your Seller Dashboard to upload products, manage your store, and start receiving orders.",
+        "",
+        `Open your Seller Dashboard: ${sellerPortalUrl}`,
+        "",
+        "Welcome aboard!",
+        "— Icchey Team",
+      ].join("\n");
+
+      const html = `
+        <div style="background:#FAF8F5;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#1F2937;">
+          <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E2D8;padding:32px;">
+            <div style="font-size:20px;font-weight:600;color:#0F172A;margin-bottom:4px;">Icchey</div>
+            <div style="height:2px;width:40px;background:#C8A24A;margin-bottom:24px;"></div>
+            <div style="display:inline-block;background:#DCFCE7;color:#14532D;font-size:11px;font-weight:600;padding:4px 10px;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:14px;">
+              Approved
+            </div>
+            <h1 style="font-size:20px;font-weight:600;color:#0F172A;margin:0 0 12px;">Congratulations, ${safeName}!</h1>
+            <p style="font-size:14px;line-height:1.6;margin:0 0 14px;color:#4B5563;">
+              Our admin team has approved your store <strong>${safeStore}</strong>. Your Seller Dashboard is now fully unlocked!
+            </p>
+            <p style="font-size:14px;line-height:1.6;margin:0 0 24px;color:#4B5563;">
+              You can now sign in, complete your store profile, add products, and start selling on Icchey.
+            </p>
+            <a href="${escapeHtml(sellerPortalUrl)}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:600;padding:12px 22px;">
+              Open Seller Dashboard
+            </a>
+            <p style="font-size:12px;line-height:1.5;margin:24px 0 0;color:#6B7280;">
+              — Icchey Team
+            </p>
+          </div>
+        </div>
+      `;
+
+      await this.dispatchEmail(input.to, subject, text, html, "seller-approved");
+      return;
+    }
+
+    const isRejected = input.status === "REJECTED";
+    const subject = isRejected
+      ? "Update on your Icchey seller application"
+      : "Important notice: Your Icchey store has been suspended";
+    const heading = isRejected
+      ? "Your seller application was not approved"
+      : "Your store has been suspended";
+    const badgeBg = "#FEE2E2";
+    const badgeColor = "#7F1D1D";
+    const badgeText = isRejected ? "Rejected" : "Suspended";
+    const reasonBlock = input.reason?.trim()
+      ? `<div style="background:#FAF8F5;border:1px solid #E7E2D8;padding:12px 14px;font-size:13px;line-height:1.5;color:#1F2937;margin-bottom:18px;"><strong>Reason:</strong> ${escapeHtml(input.reason.trim())}</div>`
+      : "";
+
+    const text = [
+      `Hi ${input.firstName},`,
+      "",
+      isRejected
+        ? `We reviewed your seller application for "${input.storeName}" and could not approve it at this time.`
+        : `Your store "${input.storeName}" has been temporarily suspended by our admin team.`,
+      input.reason?.trim() ? `Reason: ${input.reason.trim()}` : "",
+      "",
+      "Please contact Icchey support if you have questions.",
+      "— Icchey Team",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const html = `
+      <div style="background:#FAF8F5;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#1F2937;">
+        <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E2D8;padding:32px;">
+          <div style="font-size:20px;font-weight:600;color:#0F172A;margin-bottom:4px;">Icchey</div>
+          <div style="height:2px;width:40px;background:#C8A24A;margin-bottom:24px;"></div>
+          <div style="display:inline-block;background:${badgeBg};color:${badgeColor};font-size:11px;font-weight:600;padding:4px 10px;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:14px;">
+            ${badgeText}
+          </div>
+          <h1 style="font-size:20px;font-weight:600;color:#0F172A;margin:0 0 12px;">${heading}</h1>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 16px;color:#4B5563;">
+            Hi ${safeName}, ${
+              isRejected
+                ? `we reviewed your application for <strong>${safeStore}</strong> and could not approve it at this time.`
+                : `your store <strong>${safeStore}</strong> has been suspended by our admin team.`
+            }
+          </p>
+          ${reasonBlock}
+          <p style="font-size:12px;line-height:1.5;margin:16px 0 0;color:#6B7280;">
+            If you have any questions, please contact Icchey support. — Icchey Team
+          </p>
+        </div>
+      </div>
+    `;
+
+    await this.dispatchEmail(
+      input.to,
+      subject,
+      text,
+      html,
+      isRejected ? "seller-rejected" : "seller-suspended"
+    );
+  }
+
+  private async dispatchEmail(
+    to: string,
+    subject: string,
+    text: string,
+    html: string,
+    tag: string
+  ): Promise<void> {
+    if (!this.isConfigured || !this.transporter) {
+      if (this.config.get<string>("NODE_ENV") !== "production") {
+        this.logger.log(`[DEV MAIL] (${tag}) To: ${to} | Subject: ${subject}`);
+      } else {
+        this.logger.error(
+          `Cannot send ${tag} email to ${to}: SMTP is not configured.`
+        );
+      }
+      return;
+    }
+
+    await this.transporter.sendMail({
+      from: this.fromAddress,
+      to,
       subject,
       text,
       html,

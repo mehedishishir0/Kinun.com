@@ -1,161 +1,294 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Check, ChevronDown, Plus, Trash2, X } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Loader2,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
+import type { AdminProduct } from "@/types/admin";
 
-type DiscountType = "percent" | "fixed" | "freeship";
-type PromoStatus = "Active" | "Paused";
+type ApiDiscountType = "PERCENT" | "FIXED" | "FREESHIP";
+type ApiApplyScope = "ALL_PRODUCTS" | "SPECIFIC_PRODUCTS";
+type ApiPromoStatus = "ACTIVE" | "PAUSED";
 
-interface AdminPromoCode {
+interface ApiPromoCode {
   id: string;
   code: string;
-  discountType: DiscountType;
+  ownerType: "PLATFORM" | "SELLER";
+  storeName: string | null;
+  discountType: ApiDiscountType;
   value: number;
   minOrder: number;
-  maxDiscount?: number;
-  used: number;
-  limit: number;
-  expiresAt: string;
-  status: PromoStatus;
+  maxDiscount: number | null;
+  usageLimit: number;
+  usedCount: number;
+  applyScope: ApiApplyScope;
+  products: { id: string; title: string }[];
+  expiresAt: string | null;
+  status: ApiPromoStatus;
+  createdAt: string;
 }
 
-const INITIAL_PROMOS: AdminPromoCode[] = [
-  {
-    id: "ap-1",
-    code: "VELOCE10",
-    discountType: "percent",
-    value: 10,
-    minOrder: 2000,
-    maxDiscount: 5000,
-    used: 342,
-    limit: 1000,
-    expiresAt: "Jan 31, 2027",
-    status: "Active",
-  },
-  {
-    id: "ap-2",
-    code: "SAVE500",
-    discountType: "fixed",
-    value: 500,
-    minOrder: 3000,
-    used: 184,
-    limit: 500,
-    expiresAt: "Jan 15, 2027",
-    status: "Active",
-  },
-  {
-    id: "ap-3",
-    code: "FREESHIP",
-    discountType: "freeship",
-    value: 0,
-    minOrder: 0,
-    used: 620,
-    limit: 1000,
-    expiresAt: "Dec 31, 2026",
-    status: "Paused",
-  },
-];
+function formatDiscount(promo: ApiPromoCode): string {
+  if (promo.discountType === "FREESHIP") return "Free Delivery";
+  if (promo.discountType === "FIXED") return `${formatTaka(promo.value)} Off`;
+  if (promo.maxDiscount && promo.maxDiscount > 0) {
+    return `${promo.value}% (max ${formatTaka(promo.maxDiscount)})`;
+  }
+  return `${promo.value}% Off`;
+}
 
-function formatDiscount(promo: AdminPromoCode): string {
-  if (promo.discountType === "freeship") return "Free Delivery";
-  if (promo.discountType === "fixed") return `${formatTaka(promo.value)} Off`;
-  return promo.maxDiscount
-    ? `${promo.value}% (max ${formatTaka(promo.maxDiscount)})`
-    : `${promo.value}% Off`;
+function formatExpiry(iso: string | null): string {
+  if (!iso) return "No expiry";
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 export function AdminPromoCodesClient() {
-  const [promos, setPromos] = useState<AdminPromoCode[]>(INITIAL_PROMOS);
+  const [promos, setPromos] = useState<ApiPromoCode[]>([]);
+  const [allProducts, setAllProducts] = useState<AdminProduct[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
 
+  // Form state
   const [code, setCode] = useState("");
-  const [discountType, setDiscountType] = useState<DiscountType>("percent");
+  const [discountType, setDiscountType] = useState<ApiDiscountType>("PERCENT");
   const [value, setValue] = useState("");
   const [minOrder, setMinOrder] = useState("");
   const [maxDiscount, setMaxDiscount] = useState("");
-  const [limit, setLimit] = useState("100");
+  const [usageLimit, setUsageLimit] = useState("100");
   const [expiresAt, setExpiresAt] = useState("");
+  const [applyScope, setApplyScope] = useState<ApiApplyScope>("ALL_PRODUCTS");
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [productSearch, setProductSearch] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
   const [toast, setToast] = useState<{
     tone: "success" | "error";
     message: string;
   } | null>(null);
 
-  const notify = (tone: "success" | "error", message: string) => {
+  const notify = useCallback((tone: "success" | "error", message: string) => {
     setToast({ tone, message });
-    window.setTimeout(() => setToast(null), 2600);
+    window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [promoRes, prodRes] = await Promise.all([
+        apiRequest<{ promoCodes: ApiPromoCode[] }>("/admin/promo-codes", {
+          method: "GET",
+        }),
+        apiRequest<{ products: AdminProduct[] }>("/admin/products", {
+          method: "GET",
+        }).catch(() => ({ products: [] as AdminProduct[] })),
+      ]);
+      return {
+        promoCodes: promoRes.promoCodes ?? [],
+        products: prodRes.products ?? [],
+        error: null as string | null,
+      };
+    } catch (err) {
+      return {
+        promoCodes: [] as ApiPromoCode[],
+        products: [] as AdminProduct[],
+        error:
+          err instanceof ApiError
+            ? err.message
+            : "Could not load promo codes.",
+      };
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const result = await loadData();
+      if (!active) return;
+      setPromos(result.promoCodes);
+      setAllProducts(result.products);
+      setLoadError(result.error);
+      setIsLoading(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadData]);
+
+  const handleRetry = async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    const result = await loadData();
+    setPromos(result.promoCodes);
+    setAllProducts(result.products);
+    setLoadError(result.error);
+    setIsLoading(false);
   };
 
   const resetForm = () => {
     setCode("");
-    setDiscountType("percent");
+    setDiscountType("PERCENT");
     setValue("");
     setMinOrder("");
     setMaxDiscount("");
-    setLimit("100");
+    setUsageLimit("100");
     setExpiresAt("");
+    setApplyScope("ALL_PRODUCTS");
+    setSelectedProductIds([]);
+    setProductSearch("");
   };
 
-  const handleAdd = (event: FormEvent<HTMLFormElement>) => {
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return allProducts;
+    return allProducts.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.seller.name.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q)
+    );
+  }, [allProducts, productSearch]);
+
+  const toggleProductSelection = (productId: string) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId]
+    );
+  };
+
+  const handleAdd = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleanCode = code.trim().toUpperCase().replace(/\s+/g, "");
     if (!cleanCode) {
       notify("error", "Enter a promo code.");
       return;
     }
-    if (promos.some((p) => p.code === cleanCode)) {
-      notify("error", `${cleanCode} already exists.`);
-      return;
-    }
+
     const valNum = Number.parseFloat(value) || 0;
-    if (discountType !== "freeship" && valNum <= 0) {
+    if (discountType !== "FREESHIP" && valNum <= 0) {
       notify("error", "Enter a valid discount value.");
       return;
     }
+    if (discountType === "PERCENT" && valNum > 100) {
+      notify("error", "Percentage discount cannot exceed 100%.");
+      return;
+    }
+    if (
+      applyScope === "SPECIFIC_PRODUCTS" &&
+      selectedProductIds.length === 0
+    ) {
+      notify("error", "Select at least one product.");
+      return;
+    }
 
-    const formattedExpiry = expiresAt
-      ? new Date(expiresAt).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })
-      : "No expiry";
+    setIsSubmitting(true);
+    try {
+      const data = await apiRequest<{ promoCode: ApiPromoCode }>(
+        "/admin/promo-codes",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            code: cleanCode,
+            discountType,
+            value: discountType === "FREESHIP" ? 0 : valNum,
+            minOrder: Number.parseFloat(minOrder) || 0,
+            maxDiscount:
+              discountType === "PERCENT" && Number.parseFloat(maxDiscount) > 0
+                ? Number.parseFloat(maxDiscount)
+                : null,
+            usageLimit: Number.parseInt(usageLimit, 10) || 100,
+            applyScope,
+            productIds:
+              applyScope === "SPECIFIC_PRODUCTS" ? selectedProductIds : [],
+            expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+          }),
+        }
+      );
 
-    const next: AdminPromoCode = {
-      id: `ap-${Date.now()}`,
-      code: cleanCode,
-      discountType,
-      value: discountType === "freeship" ? 0 : valNum,
-      minOrder: Number.parseFloat(minOrder) || 0,
-      maxDiscount:
-        discountType === "percent"
-          ? Number.parseFloat(maxDiscount) || undefined
-          : undefined,
-      used: 0,
-      limit: Number.parseInt(limit, 10) || 100,
-      expiresAt: formattedExpiry,
-      status: "Active",
-    };
-
-    setPromos((prev) => [next, ...prev]);
-    resetForm();
-    setIsFormOpen(false);
-    notify("success", `${cleanCode} added for all products.`);
+      setPromos((prev) => [data.promoCode, ...prev]);
+      resetForm();
+      setIsFormOpen(false);
+      notify(
+        "success",
+        applyScope === "ALL_PRODUCTS"
+          ? `${data.promoCode.code} added for all platform products.`
+          : `${data.promoCode.code} added for ${data.promoCode.products.length} product(s).`
+      );
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not create promo code."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const toggleStatus = (id: string) => {
-    setPromos((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? { ...p, status: p.status === "Active" ? "Paused" : "Active" }
-          : p
-      )
-    );
+  const handleToggleStatus = async (promo: ApiPromoCode) => {
+    setBusyId(promo.id);
+    try {
+      const nextStatus: ApiPromoStatus =
+        promo.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+      const data = await apiRequest<{ promoCode: ApiPromoCode }>(
+        `/admin/promo-codes/${promo.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ status: nextStatus }),
+        }
+      );
+      setPromos((prev) =>
+        prev.map((p) => (p.id === promo.id ? data.promoCode : p))
+      );
+      notify(
+        "success",
+        `${promo.code} set to ${nextStatus === "ACTIVE" ? "Active" : "Paused"}.`
+      );
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not update promo code."
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const deletePromo = (id: string) => {
-    setPromos((prev) => prev.filter((p) => p.id !== id));
-    notify("success", "Promo code removed.");
+  const handleDelete = async (promo: ApiPromoCode) => {
+    setBusyId(promo.id);
+    try {
+      await apiRequest<{ message: string }>(`/admin/promo-codes/${promo.id}`, {
+        method: "DELETE",
+      });
+      setPromos((prev) => prev.filter((p) => p.id !== promo.id));
+      notify("success", `${promo.code} removed.`);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not delete promo code."
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -173,7 +306,10 @@ export function AdminPromoCodesClient() {
 
         <button
           type="button"
-          onClick={() => setIsFormOpen((v) => !v)}
+          onClick={() => {
+            if (isFormOpen) resetForm();
+            setIsFormOpen((v) => !v);
+          }}
           className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-4 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
         >
           {isFormOpen ? (
@@ -193,15 +329,17 @@ export function AdminPromoCodesClient() {
       {/* Add Promo Form */}
       {isFormOpen && (
         <form
-          onSubmit={handleAdd}
+          onSubmit={(e) => void handleAdd(e)}
           className="flex flex-col gap-4 border border-border bg-surface p-5 shadow-card sm:p-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <h2 className="text-[15px] font-semibold text-primary">
-              New Global Promo Code
+              New Platform Promo Code
             </h2>
             <span className="bg-primary-container px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-              Applies to All Products
+              {applyScope === "ALL_PRODUCTS"
+                ? "Applies to All Platform Products"
+                : `${selectedProductIds.length} Specific Product(s)`}
             </span>
           </div>
 
@@ -234,12 +372,14 @@ export function AdminPromoCodesClient() {
                 <select
                   id="admin-promo-type"
                   value={discountType}
-                  onChange={(e) => setDiscountType(e.target.value as DiscountType)}
+                  onChange={(e) =>
+                    setDiscountType(e.target.value as ApiDiscountType)
+                  }
                   className="h-10 w-full cursor-pointer appearance-none border border-border-strong bg-surface pl-3 pr-8 text-[13px] text-on-surface focus:border-primary focus:outline-none"
                 >
-                  <option value="percent">Percentage (%)</option>
-                  <option value="fixed">Fixed Amount (৳)</option>
-                  <option value="freeship">Free Delivery</option>
+                  <option value="PERCENT">Percentage (%)</option>
+                  <option value="FIXED">Fixed Amount (৳)</option>
+                  <option value="FREESHIP">Free Delivery</option>
                 </select>
                 <ChevronDown
                   className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
@@ -248,21 +388,42 @@ export function AdminPromoCodesClient() {
               </div>
             </div>
 
-            {discountType !== "freeship" && (
+            {discountType !== "FREESHIP" && (
               <div className="flex flex-col gap-1.5">
                 <label
                   htmlFor="admin-promo-val"
                   className="text-[13px] font-medium text-primary"
                 >
-                  {discountType === "percent" ? "Percentage (%)" : "Amount (৳)"}
+                  {discountType === "PERCENT" ? "Percentage (%)" : "Amount (৳)"}
                 </label>
                 <input
                   id="admin-promo-val"
                   type="number"
                   min={1}
+                  max={discountType === "PERCENT" ? 100 : undefined}
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
-                  placeholder={discountType === "percent" ? "10" : "500"}
+                  placeholder={discountType === "PERCENT" ? "e.g. 15" : "e.g. 500"}
+                  className="h-10 border border-border-strong bg-surface px-3 text-[13px] tabular-nums focus:border-primary focus:outline-none"
+                />
+              </div>
+            )}
+
+            {discountType === "PERCENT" && (
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="admin-promo-max"
+                  className="text-[13px] font-medium text-primary"
+                >
+                  Max Discount (৳, Optional)
+                </label>
+                <input
+                  id="admin-promo-max"
+                  type="number"
+                  min={0}
+                  value={maxDiscount}
+                  onChange={(e) => setMaxDiscount(e.target.value)}
+                  placeholder="e.g. 5000"
                   className="h-10 border border-border-strong bg-surface px-3 text-[13px] tabular-nums focus:border-primary focus:outline-none"
                 />
               </div>
@@ -273,7 +434,7 @@ export function AdminPromoCodesClient() {
                 htmlFor="admin-promo-min"
                 className="text-[13px] font-medium text-primary"
               >
-                Min Order (৳)
+                Minimum Order (৳)
               </label>
               <input
                 id="admin-promo-min"
@@ -286,26 +447,6 @@ export function AdminPromoCodesClient() {
               />
             </div>
 
-            {discountType === "percent" && (
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="admin-promo-max"
-                  className="text-[13px] font-medium text-primary"
-                >
-                  Max Discount (৳)
-                </label>
-                <input
-                  id="admin-promo-max"
-                  type="number"
-                  min={0}
-                  value={maxDiscount}
-                  onChange={(e) => setMaxDiscount(e.target.value)}
-                  placeholder="Optional"
-                  className="h-10 border border-border-strong bg-surface px-3 text-[13px] tabular-nums focus:border-primary focus:outline-none"
-                />
-              </div>
-            )}
-
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="admin-promo-limit"
@@ -317,8 +458,8 @@ export function AdminPromoCodesClient() {
                 id="admin-promo-limit"
                 type="number"
                 min={1}
-                value={limit}
-                onChange={(e) => setLimit(e.target.value)}
+                value={usageLimit}
+                onChange={(e) => setUsageLimit(e.target.value)}
                 className="h-10 border border-border-strong bg-surface px-3 text-[13px] tabular-nums focus:border-primary focus:outline-none"
               />
             </div>
@@ -328,25 +469,128 @@ export function AdminPromoCodesClient() {
                 htmlFor="admin-promo-expiry"
                 className="text-[13px] font-medium text-primary"
               >
-                Expiry Date
+                Expiry Date (Optional)
               </label>
               <input
                 id="admin-promo-expiry"
                 type="date"
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
-                className="h-10 border border-border-strong bg-surface px-3 text-[13px] tabular-nums focus:border-primary focus:outline-none"
+                className="h-10 border border-border-strong bg-surface px-3 text-[13px] focus:border-primary focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-1">
+          {/* Product Scope Selector */}
+          <div className="flex flex-col gap-3 border-t border-border pt-4">
+            <span className="text-[13px] font-semibold text-primary">
+              Apply Promo Code To
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setApplyScope("ALL_PRODUCTS")}
+                className={`h-9 cursor-pointer border px-4 text-[12px] font-semibold transition-colors ${
+                  applyScope === "ALL_PRODUCTS"
+                    ? "border-primary bg-primary text-on-primary"
+                    : "border-border-strong bg-surface text-primary hover:border-primary"
+                }`}
+              >
+                All Platform Products
+              </button>
+              <button
+                type="button"
+                onClick={() => setApplyScope("SPECIFIC_PRODUCTS")}
+                className={`h-9 cursor-pointer border px-4 text-[12px] font-semibold transition-colors ${
+                  applyScope === "SPECIFIC_PRODUCTS"
+                    ? "border-primary bg-primary text-on-primary"
+                    : "border-border-strong bg-surface text-primary hover:border-primary"
+                }`}
+              >
+                Specific Product(s)
+              </button>
+            </div>
+
+            {applyScope === "SPECIFIC_PRODUCTS" && (
+              <div className="flex flex-col gap-2.5 border border-border bg-surface-subtle/40 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex h-9 flex-1 items-center border border-border-strong bg-surface px-3 sm:max-w-sm">
+                    <Search className="h-3.5 w-3.5 text-on-surface-muted" />
+                    <input
+                      type="text"
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="Search product or seller..."
+                      className="h-full flex-1 bg-transparent px-2 text-[12px] focus:outline-none"
+                    />
+                  </div>
+                  <span className="text-[12px] font-medium text-on-surface-muted tabular-nums">
+                    {selectedProductIds.length} selected
+                  </span>
+                </div>
+
+                {allProducts.length === 0 ? (
+                  <p className="py-3 text-[12px] text-on-surface-muted">
+                    No seller products available yet.
+                  </p>
+                ) : filteredProducts.length === 0 ? (
+                  <p className="py-3 text-[12px] text-on-surface-muted">
+                    No matching products found.
+                  </p>
+                ) : (
+                  <div className="grid max-h-[220px] grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
+                    {filteredProducts.map((product) => {
+                      const checked = selectedProductIds.includes(product.id);
+                      return (
+                        <button
+                          key={product.id}
+                          type="button"
+                          onClick={() => toggleProductSelection(product.id)}
+                          className={`flex cursor-pointer items-center justify-between gap-2 border px-3 py-2 text-left text-[12px] transition-colors ${
+                            checked
+                              ? "border-primary bg-primary-container/60 text-primary"
+                              : "border-border bg-surface text-on-surface hover:border-primary"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-primary">
+                              {product.title}
+                            </p>
+                            <p className="truncate text-[11px] text-on-surface-muted">
+                              {product.seller.name} &middot;{" "}
+                              {product.categoryName}
+                            </p>
+                          </div>
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center border ${
+                              checked
+                                ? "border-primary bg-primary text-on-primary"
+                                : "border-border-strong bg-surface"
+                            }`}
+                          >
+                            {checked && <Check className="h-3 w-3" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 border-t border-border pt-3">
             <button
               type="submit"
-              className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary hover:bg-primary-hover"
+              disabled={isSubmitting}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-60"
             >
-              <Check className="h-4 w-4" aria-hidden="true" />
-              <span>Save Promo Code</span>
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Check className="h-4 w-4" />
+              )}
+              <span>{isSubmitting ? "Saving..." : "Create Promo Code"}</span>
             </button>
             <button
               type="button"
@@ -354,12 +598,28 @@ export function AdminPromoCodesClient() {
                 resetForm();
                 setIsFormOpen(false);
               }}
-              className="h-10 cursor-pointer border border-border px-4 text-[13px] font-medium text-on-surface-muted hover:border-primary hover:text-primary"
+              className="h-10 cursor-pointer border border-border-strong bg-surface px-4 text-[13px] font-medium text-on-surface-muted hover:border-primary hover:text-primary"
             >
               Cancel
             </button>
           </div>
         </form>
+      )}
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-error/30 bg-error-container px-4 py-3 text-[13px] text-error-text">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{loadError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleRetry()}
+            className="cursor-pointer border border-error/40 bg-surface px-3 py-1 text-[12px] font-semibold text-primary hover:border-primary"
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       {/* Promo Codes Table */}
@@ -370,68 +630,121 @@ export function AdminPromoCodesClient() {
               <tr>
                 <th className="px-5 py-3.5">Code</th>
                 <th className="px-5 py-3.5">Discount</th>
-                <th className="px-5 py-3.5">Scope</th>
+                <th className="px-5 py-3.5">Applies To</th>
                 <th className="px-5 py-3.5">Min Order</th>
-                <th className="px-5 py-3.5">Used</th>
-                <th className="px-5 py-3.5">Expiry</th>
+                <th className="px-5 py-3.5">Usage</th>
+                <th className="px-5 py-3.5">Expires</th>
                 <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5 text-right">Delete</th>
+                <th className="px-5 py-3.5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border tabular-nums">
-              {promos.map((promo) => (
-                <tr key={promo.id} className="hover:bg-surface-subtle/40">
-                  <td className="px-5 py-4 font-semibold tracking-[0.03em] text-primary">
-                    {promo.code}
-                  </td>
-                  <td className="px-5 py-4 font-medium text-on-surface">
-                    {formatDiscount(promo)}
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className="bg-primary-container px-2 py-0.5 text-[11px] font-semibold text-primary">
-                      All Products
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-5 py-14 text-center text-[13px] text-on-surface-muted"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Loading promo codes...</span>
                     </span>
                   </td>
-                  <td className="px-5 py-4 text-on-surface-muted">
-                    {promo.minOrder > 0 ? formatTaka(promo.minOrder) : "None"}
-                  </td>
-                  <td className="px-5 py-4 text-on-surface">
-                    {promo.used} / {promo.limit}
-                  </td>
-                  <td className="px-5 py-4 text-on-surface-muted">
-                    {promo.expiresAt}
-                  </td>
-                  <td className="px-5 py-4">
-                    <button
-                      type="button"
-                      onClick={() => toggleStatus(promo.id)}
-                      className={`cursor-pointer px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] transition-opacity hover:opacity-80 ${
-                        promo.status === "Active"
-                          ? "bg-success-container text-success-text"
-                          : "bg-accent-container text-on-accent-container"
-                      }`}
-                    >
-                      {promo.status}
-                    </button>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => deletePromo(promo.id)}
-                      aria-label={`Delete ${promo.code}`}
-                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-error/40 hover:text-error"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                </tr>
+              ) : promos.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-5 py-14 text-center text-[14px] text-on-surface-muted"
+                  >
+                    No platform promo codes yet. Click Add Promo Code to create
+                    one.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                promos.map((promo) => {
+                  const isBusy = busyId === promo.id;
+                  const targetSummary =
+                    promo.applyScope === "ALL_PRODUCTS"
+                      ? "All Platform Products"
+                      : promo.products.length === 1
+                        ? promo.products[0].title
+                        : `${promo.products.length} Selected Products`;
+
+                  return (
+                    <tr
+                      key={promo.id}
+                      className="transition-colors hover:bg-surface-subtle/40"
+                    >
+                      <td className="px-5 py-3.5 font-semibold tracking-[0.04em] text-primary">
+                        {promo.code}
+                      </td>
+                      <td className="px-5 py-3.5 font-medium text-primary">
+                        {formatDiscount(promo)}
+                      </td>
+                      <td className="max-w-[220px] px-5 py-3.5">
+                        <span
+                          title={
+                            promo.applyScope === "SPECIFIC_PRODUCTS"
+                              ? promo.products.map((p) => p.title).join(", ")
+                              : "All Platform Products"
+                          }
+                          className={`inline-block max-w-full truncate px-2 py-0.5 text-[11px] font-semibold ${
+                            promo.applyScope === "ALL_PRODUCTS"
+                              ? "bg-primary-container text-primary"
+                              : "bg-accent-container text-on-accent-container"
+                          }`}
+                        >
+                          {targetSummary}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 text-on-surface">
+                        {promo.minOrder > 0 ? formatTaka(promo.minOrder) : "None"}
+                      </td>
+                      <td className="px-5 py-3.5 text-on-surface-muted">
+                        {promo.usedCount} / {promo.usageLimit}
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-3.5 text-on-surface-muted">
+                        {formatExpiry(promo.expiresAt)}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleToggleStatus(promo)}
+                          className={`cursor-pointer px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] disabled:opacity-60 ${
+                            promo.status === "ACTIVE"
+                              ? "bg-success-container text-success-text"
+                              : "bg-surface-subtle text-on-surface-muted border border-border"
+                          }`}
+                        >
+                          {promo.status === "ACTIVE" ? "Active" : "Paused"}
+                        </button>
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleDelete(promo)}
+                          aria-label={`Delete ${promo.code}`}
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-error/40 hover:text-error disabled:opacity-50"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </section>
 
-      {/* Toast */}
       {toast && (
         <div
           role="status"
@@ -442,7 +755,11 @@ export function AdminPromoCodesClient() {
           }`}
         >
           <span className="inline-flex items-center gap-2">
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {toast.tone === "success" ? (
+              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
             <span>{toast.message}</span>
           </span>
           <button

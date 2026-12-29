@@ -102,12 +102,20 @@ export function SellerShell({ children }: { children: ReactNode }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const isAuthorizedSeller = Boolean(user && user.role === "SELLER");
+  const isApprovedSeller = Boolean(
+    isAuthorizedSeller && user?.storeStatus === "APPROVED"
+  );
 
   useEffect(() => {
-    if (!isLoading && !isAuthorizedSeller) {
+    if (isLoading) return;
+    if (!isAuthorizedSeller) {
       router.replace("/login");
+      return;
     }
-  }, [isLoading, isAuthorizedSeller, router]);
+    if (!isApprovedSeller) {
+      router.replace("/pending");
+    }
+  }, [isLoading, isAuthorizedSeller, isApprovedSeller, router]);
 
   const handleLogout = async () => {
     if (isLoggingOut) return;
@@ -117,7 +125,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
     router.replace("/login");
   };
 
-  if (isLoading || !isAuthorizedSeller || !user) {
+  if (isLoading || !isAuthorizedSeller || !isApprovedSeller || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="flex flex-col items-center gap-3 text-center">
@@ -125,7 +133,9 @@ export function SellerShell({ children }: { children: ReactNode }) {
           <p className="text-[13px] font-medium text-on-surface-muted">
             {isLoading
               ? "Verifying seller session..."
-              : "Redirecting to seller sign in..."}
+              : !isAuthorizedSeller
+                ? "Redirecting to seller sign in..."
+                : "Redirecting to approval status..."}
           </p>
         </div>
       </div>

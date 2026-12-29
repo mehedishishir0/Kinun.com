@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Req,
   Res,
@@ -17,6 +18,7 @@ import { Roles } from "../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../common/guards/roles.guard";
 import { AuthService } from "./auth.service";
+import { ChangePasswordDto } from "./dto/change-password.dto";
 import { ForgotPasswordDto } from "./dto/forgot-password.dto";
 import { LoginDto } from "./dto/login.dto";
 import { RegisterDto } from "./dto/register.dto";
@@ -25,7 +27,7 @@ import { ResetPasswordDto } from "./dto/reset-password.dto";
 import { VerifyEmailDto } from "./dto/verify-email.dto";
 import { VerifyOtpDto } from "./dto/verify-otp.dto";
 import type { JwtPayload, RequestMeta } from "./interfaces/auth.interface";
-import { REFRESH_COOKIE_NAME, TokenService } from "./token.service";
+import { resolveAuthScope, TokenService } from "./token.service";
 
 @Controller("auth")
 export class AuthController {
@@ -58,7 +60,8 @@ export class AuthController {
       dto,
       this.getRequestMeta(req)
     );
-    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken);
+    const scope = auth.user.role === Role.SELLER ? "seller" : auth.user.role === Role.ADMIN ? "admin" : "customer";
+    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken, scope);
     return auth;
   }
 
@@ -81,7 +84,12 @@ export class AuthController {
       dto,
       this.getRequestMeta(req)
     );
-    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken);
+    this.tokenService.setAuthCookies(
+      res,
+      auth.accessToken,
+      refreshToken,
+      "customer"
+    );
     return auth;
   }
 
@@ -97,7 +105,12 @@ export class AuthController {
       dto,
       this.getRequestMeta(req)
     );
-    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken);
+    this.tokenService.setAuthCookies(
+      res,
+      auth.accessToken,
+      refreshToken,
+      "admin"
+    );
     return auth;
   }
 
@@ -113,7 +126,12 @@ export class AuthController {
       dto,
       this.getRequestMeta(req)
     );
-    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken);
+    this.tokenService.setAuthCookies(
+      res,
+      auth.accessToken,
+      refreshToken,
+      "seller"
+    );
     return auth;
   }
 
@@ -123,21 +141,23 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
   ) {
-    const rawToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const scope = resolveAuthScope(req);
+    const rawToken = this.tokenService.readRefreshToken(req, scope);
     const { auth, refreshToken } = await this.authService.refresh(
       rawToken,
       this.getRequestMeta(req)
     );
-    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken);
+    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken, scope);
     return auth;
   }
 
   @Post("logout")
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const rawToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const scope = resolveAuthScope(req);
+    const rawToken = this.tokenService.readRefreshToken(req, scope);
     await this.authService.logout(rawToken);
-    this.tokenService.clearAuthCookies(res);
+    this.tokenService.clearAuthCookies(res, scope);
     return { message: "Signed out successfully." };
   }
 
@@ -159,6 +179,31 @@ export class AuthController {
   @Roles(Role.SELLER)
   async sellerMe(@CurrentUser() user: JwtPayload) {
     return this.authService.getSellerMe(user.sub);
+  }
+
+  @Patch("change-password")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async changePassword(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ) {
+    const result = await this.authService.changePassword(
+      user.sub,
+      dto,
+      this.getRequestMeta(req)
+    );
+    const scope = resolveAuthScope(req);
+    this.tokenService.setAuthCookies(
+      res,
+      result.accessToken,
+      result.refreshToken,
+      scope
+    );
+    return { message: result.message };
   }
 
   @Post("forgot-password")

@@ -175,3 +175,106 @@ export interface AdminHeroAd {
   views: number;
   clicks: number;
 }
+
+export type SpecAttributeType = "select" | "text" | "number" | "date";
+
+export interface VariantAttributeDef {
+  key: string;
+  label: string;
+  presets: string[];
+  allowCustom: boolean;
+}
+
+export interface SpecAttributeDef {
+  key: string;
+  label: string;
+  type: SpecAttributeType;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface AdminCategory {
+  id: string;
+  name: string;
+  slug: string;
+  imageUrl: string | null;
+  colorKey: string | null;
+  parentId: string | null;
+  parent: { id: string; name: string; slug: string } | null;
+  childrenCount: number;
+  variantAttributes: VariantAttributeDef[];
+  specAttributes: SpecAttributeDef[];
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AdminProductStatus = "ACTIVE" | "DRAFT";
+export type AdminStoreLifecycleStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "SUSPENDED"
+  | "REJECTED";
+
+export interface AdminProductImage {
+  id: string;
+  url: string;
+  publicId: string | null;
+  sortOrder: number;
+}
+
+export interface AdminProductVariant {
+  id: string;
+  attrs: Record<string, string>;
+  price: number;
+  salePrice: number | null;
+  stock: number;
+  sku: string;
+}
+
+export interface AdminProductSellerInfo {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl: string | null;
+  address: string | null;
+  city: string | null;
+  phone: string | null;
+  email: string | null;
+  businessHours: string | null;
+  rating: number;
+  reviewCount: number;
+  status: AdminStoreLifecycleStatus;
+  isPaused: boolean;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string | null;
+  ownerVerified: boolean;
+}
+
+export interface AdminProduct {
+  id: string;
+  storeId: string;
+  storeName: string;
+  storeSlug: string;
+  categoryId: string;
+  categoryName: string;
+  categorySlug: string;
+  title: string;
+  slug: string;
+  brand: string;
+  description: string;
+  images: AdminProductImage[];
+  specs: Record<string, string>;
+  hasVariants: boolean;
+  variantOptions: Record<string, string[]>;
+  variants: AdminProductVariant[];
+  status: AdminProductStatus;
+  rating: number;
+  reviewCount: number;
+  soldCount: number;
+  createdAt: string;
+  updatedAt: string;
+  seller: AdminProductSellerInfo;
+}
