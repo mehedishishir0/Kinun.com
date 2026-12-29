@@ -7,7 +7,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
-import { OtpPurpose, type User } from "@prisma/client";
+import { OtpPurpose, Role, type User } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
 import {
   normalizeEmail,
@@ -45,6 +45,25 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto): Promise<{
+    message: string;
+    email: string;
+    requiresVerification: true;
+  }> {
+    return this.registerWithRole(dto, Role.CUSTOMER);
+  }
+
+  async sellerRegister(dto: RegisterDto): Promise<{
+    message: string;
+    email: string;
+    requiresVerification: true;
+  }> {
+    return this.registerWithRole(dto, Role.SELLER);
+  }
+
+  private async registerWithRole(
+    dto: RegisterDto,
+    role: Role
+  ): Promise<{
     message: string;
     email: string;
     requiresVerification: true;
@@ -89,6 +108,7 @@ export class AuthService {
         email,
         phone,
         passwordHash,
+        role,
         isVerified: false,
       },
     });
@@ -190,6 +210,41 @@ export class AuthService {
     dto: LoginDto,
     meta: RequestMeta
   ): Promise<{ auth: AuthResponse; refreshToken: string }> {
+    const user = await this.validateLoginCredentials(dto);
+    return this.issueSession(user, meta);
+  }
+
+  async adminLogin(
+    dto: LoginDto,
+    meta: RequestMeta
+  ): Promise<{ auth: AuthResponse; refreshToken: string }> {
+    const user = await this.validateLoginCredentials(dto);
+
+    if (user.role !== Role.ADMIN) {
+      throw new ForbiddenException(
+        "Access denied. This portal is restricted to administrators."
+      );
+    }
+
+    return this.issueSession(user, meta);
+  }
+
+  async sellerLogin(
+    dto: LoginDto,
+    meta: RequestMeta
+  ): Promise<{ auth: AuthResponse; refreshToken: string }> {
+    const user = await this.validateLoginCredentials(dto);
+
+    if (user.role !== Role.SELLER) {
+      throw new ForbiddenException(
+        "Access denied. This portal is restricted to seller accounts."
+      );
+    }
+
+    return this.issueSession(user, meta);
+  }
+
+  private async validateLoginCredentials(dto: LoginDto): Promise<User> {
     const parsed = parseIdentifier(dto.identifier);
     if (!parsed) {
       throw new BadRequestException(
@@ -259,7 +314,7 @@ export class AuthService {
       });
     }
 
-    return this.issueSession(user, meta);
+    return user;
   }
 
   async refresh(
@@ -330,6 +385,42 @@ export class AuthService {
 
     if (!user || !user.isActive) {
       throw new UnauthorizedException("Account not found or inactive.");
+    }
+
+    return this.toSafeUser(user);
+  }
+
+  async getAdminMe(userId: string): Promise<SafeUser> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException("Account not found or inactive.");
+    }
+
+    if (!user.isVerified || user.role !== Role.ADMIN) {
+      throw new ForbiddenException(
+        "Access denied. This portal is restricted to administrators."
+      );
+    }
+
+    return this.toSafeUser(user);
+  }
+
+  async getSellerMe(userId: string): Promise<SafeUser> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException("Account not found or inactive.");
+    }
+
+    if (!user.isVerified || user.role !== Role.SELLER) {
+      throw new ForbiddenException(
+        "Access denied. This portal is restricted to seller accounts."
+      );
     }
 
     return this.toSafeUser(user);

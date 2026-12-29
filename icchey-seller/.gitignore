@@ -3,5 +3,7 @@ node_modules
 out
 build
 next-env.d.ts
-.env*.local
+.env
+.env.*
+!.env.example
 *.tsbuildinfo

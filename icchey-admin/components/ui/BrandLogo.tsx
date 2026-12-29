@@ -1,24 +1,43 @@
+import Image from "next/image";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
 
-export function BrandLogo() {
+interface BrandLogoProps {
+  centered?: boolean;
+  href?: string;
+}
+
+export function BrandLogo({
+  centered = false,
+  href = "/",
+}: BrandLogoProps) {
+  const content = (
+    <span
+      className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap ${
+        centered ? "justify-center" : ""
+      }`}
+    >
+      <Image
+        src="/logo.png"
+        alt="Icchey"
+        width={600}
+        height={231}
+        priority
+        className="h-9 w-auto object-contain"
+      />
+    </span>
+  );
+
+  if (!href) {
+    return content;
+  }
+
   return (
     <Link
-      href="/"
-      className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      aria-label="Kinun Admin home"
+      href={href}
+      className="inline-flex shrink-0 items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      aria-label="Icchey Admin home"
     >
-      <span className="flex h-8 w-8 items-center justify-center bg-primary text-on-primary">
-        <ShieldCheck className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-      </span>
-      <span className="inline-flex items-baseline gap-1.5">
-        <span className="text-[17px] font-semibold leading-6 tracking-[-0.02em] text-primary">
-          Kinun
-        </span>
-        <span className="bg-primary-container px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-primary">
-          Admin
-        </span>
-      </span>
+      {content}
     </Link>
   );
 }

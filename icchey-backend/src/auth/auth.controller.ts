@@ -10,9 +10,12 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
+import { Role } from "@prisma/client";
 import type { Request, Response } from "express";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
+import { Roles } from "../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
+import { RolesGuard } from "../common/guards/roles.guard";
 import { AuthService } from "./auth.service";
 import { ForgotPasswordDto } from "./dto/forgot-password.dto";
 import { LoginDto } from "./dto/login.dto";
@@ -35,6 +38,12 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
+  }
+
+  @Post("seller/register")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async sellerRegister(@Body() dto: RegisterDto) {
+    return this.authService.sellerRegister(dto);
   }
 
   @Post("verify-email")
@@ -76,6 +85,38 @@ export class AuthController {
     return auth;
   }
 
+  @Post("admin/login")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  async adminLogin(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ) {
+    const { auth, refreshToken } = await this.authService.adminLogin(
+      dto,
+      this.getRequestMeta(req)
+    );
+    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken);
+    return auth;
+  }
+
+  @Post("seller/login")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  async sellerLogin(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ) {
+    const { auth, refreshToken } = await this.authService.sellerLogin(
+      dto,
+      this.getRequestMeta(req)
+    );
+    this.tokenService.setAuthCookies(res, auth.accessToken, refreshToken);
+    return auth;
+  }
+
   @Post("refresh")
   @HttpCode(HttpStatus.OK)
   async refresh(
@@ -104,6 +145,20 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   async me(@CurrentUser() user: JwtPayload) {
     return this.authService.getMe(user.sub);
+  }
+
+  @Get("admin/me")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async adminMe(@CurrentUser() user: JwtPayload) {
+    return this.authService.getAdminMe(user.sub);
+  }
+
+  @Get("seller/me")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SELLER)
+  async sellerMe(@CurrentUser() user: JwtPayload) {
+    return this.authService.getSellerMe(user.sub);
   }
 
   @Post("forgot-password")

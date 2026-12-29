@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   Crown,
@@ -20,6 +20,7 @@ import {
   Tag,
   X,
 } from "lucide-react";
+import { useSellerAuth } from "@/components/auth/SellerAuthContext";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const SELLER_NAV = [
@@ -40,9 +41,13 @@ const SELLER_NAV = [
 function SidebarContent({
   pathname,
   onNavigate,
+  onLogout,
+  isLoggingOut,
 }: {
   pathname: string;
   onNavigate?: () => void;
+  onLogout: () => void;
+  isLoggingOut: boolean;
 }) {
   return (
     <div className="flex h-full flex-col justify-between bg-surface">
@@ -75,14 +80,15 @@ function SidebarContent({
       </div>
 
       <div className="border-t border-border p-3">
-        <Link
-          href="/login"
-          onClick={onNavigate}
-          className="flex h-10 items-center gap-2.5 px-3 text-[13px] font-medium text-on-surface-muted transition-colors duration-150 ease-out hover:bg-error-container hover:text-error-text"
+        <button
+          type="button"
+          onClick={onLogout}
+          disabled={isLoggingOut}
+          className="flex h-10 w-full cursor-pointer items-center gap-2.5 px-3 text-left text-[13px] font-medium text-on-surface-muted transition-colors duration-150 ease-out hover:bg-error-container hover:text-error-text disabled:cursor-not-allowed disabled:opacity-60"
         >
           <LogOut className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          <span>Logout</span>
-        </Link>
+          <span>{isLoggingOut ? "Logging out..." : "Logout"}</span>
+        </button>
       </div>
     </div>
   );
@@ -90,7 +96,45 @@ function SidebarContent({
 
 export function SellerShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, isLoading, logout } = useSellerAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const isAuthorizedSeller = Boolean(user && user.role === "SELLER");
+
+  useEffect(() => {
+    if (!isLoading && !isAuthorizedSeller) {
+      router.replace("/login");
+    }
+  }, [isLoading, isAuthorizedSeller, router]);
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    setMobileMenuOpen(false);
+    await logout();
+    router.replace("/login");
+  };
+
+  if (isLoading || !isAuthorizedSeller || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-border border-t-primary" />
+          <p className="text-[13px] font-medium text-on-surface-muted">
+            {isLoading
+              ? "Verifying seller session..."
+              : "Redirecting to seller sign in..."}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const fullName = `${user.firstName} ${user.lastName}`.trim() || "Seller";
+  const initials =
+    `${user.firstName[0] ?? ""}${user.lastName[0] ?? ""}`.toUpperCase() || "SL";
 
   const activeNav = SELLER_NAV.find((item) =>
     item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
@@ -104,7 +148,11 @@ export function SellerShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen bg-background">
       {/* Desktop Sticky Sidebar */}
       <aside className="hidden w-[240px] shrink-0 border-r border-border lg:sticky lg:top-0 lg:block lg:h-screen">
-        <SidebarContent pathname={pathname} />
+        <SidebarContent
+          pathname={pathname}
+          onLogout={handleLogout}
+          isLoggingOut={isLoggingOut}
+        />
       </aside>
 
       {/* Mobile Drawer */}
@@ -133,6 +181,8 @@ export function SellerShell({ children }: { children: ReactNode }) {
             <SidebarContent
               pathname={pathname}
               onNavigate={() => setMobileMenuOpen(false)}
+              onLogout={handleLogout}
+              isLoggingOut={isLoggingOut}
             />
           </div>
         </div>
@@ -160,10 +210,10 @@ export function SellerShell({ children }: { children: ReactNode }) {
             className="flex items-center gap-2.5 transition-opacity hover:opacity-85"
           >
             <span className="flex h-9 w-9 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">
-              NA
+              {initials}
             </span>
             <span className="hidden text-[13px] font-medium text-primary sm:inline">
-              Nordic Audio Official
+              {fullName}
             </span>
           </Link>
         </header>
