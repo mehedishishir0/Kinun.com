@@ -4,61 +4,95 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
-  useSyncExternalStore,
+  useState,
   type ReactNode,
 } from "react";
-import { PRODUCTS_CATALOG } from "@/data/products";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/components/auth/AuthContext";
+import { ApiError, apiRequest } from "@/lib/api";
 import type { ProductDetail } from "@/types/marketplace";
 
 export interface CartItem {
   id: string;
+  productId?: string;
   slug: string;
   title: string;
   shortTitle: string;
   image: string;
+  sellerId?: string;
   sellerName: string;
   sellerInitials: string;
   sellerVerified: boolean;
+  variantId?: string | null;
   variants: Record<string, string>;
   unitPrice: number;
   originalPrice: number;
+  isFlashDeal?: boolean;
   quantity: number;
   stockCount: number;
   selected: boolean;
 }
 
-interface AddToCartInput {
+export interface WishlistProductItem {
+  id: string;
+  productId: string;
+  slug: string;
+  title: string;
+  image: string;
+  sellerName: string;
+  sellerVerified: boolean;
+  price: number;
+  originalPrice: number;
+  isFlashDeal: boolean;
+  totalStock: number;
+  createdAt: string;
+}
+
+export interface AddToCartInput {
   product: ProductDetail;
+  productId?: string;
+  variantId?: string | null;
   variants: Record<string, string>;
   quantity: number;
 }
 
-interface CartStoreState {
+interface CartApiResponse {
   items: CartItem[];
-  savedSlugs: string[];
+  totalCount: number;
+}
+
+interface WishlistApiResponse {
+  items: WishlistProductItem[];
+  slugs: string[];
+  count: number;
+  saved?: boolean;
 }
 
 interface CartContextValue {
   items: CartItem[];
+  wishlistItems: WishlistProductItem[];
   savedSlugs: string[];
   totalCount: number;
-  addItem: (input: AddToCartInput) => void;
-  updateQuantity: (id: string, quantity: number) => void;
-  removeItem: (id: string) => void;
-  removeSelected: () => void;
-  toggleSelect: (id: string) => void;
-  toggleSelectSeller: (sellerName: string, checked: boolean) => void;
-  toggleSelectAll: (checked: boolean) => void;
-  saveForLater: (id: string) => void;
-  clearCart: () => void;
-  toggleWishlist: (slug: string) => void;
-  removeFromWishlist: (slug: string) => void;
-  clearWishlist: () => void;
+  isCartLoading: boolean;
+  isWishlistLoading: boolean;
+  cartError: string | null;
+  refreshCart: () => Promise<void>;
+  refreshWishlist: () => Promise<void>;
+  addItem: (input: AddToCartInput) => Promise<boolean>;
+  updateQuantity: (id: string, quantity: number) => Promise<void>;
+  removeItem: (id: string) => Promise<void>;
+  removeSelected: () => Promise<void>;
+  toggleSelect: (id: string) => Promise<void>;
+  toggleSelectSeller: (sellerName: string, checked: boolean) => Promise<void>;
+  toggleSelectAll: (checked: boolean) => Promise<void>;
+  saveForLater: (id: string) => Promise<void>;
+  clearCart: () => Promise<void>;
+  toggleWishlist: (slug: string) => Promise<boolean | null>;
+  removeFromWishlist: (slugOrId: string) => Promise<void>;
+  clearWishlist: () => Promise<void>;
 }
-
-const STORAGE_KEY = "icchey-cart-v1";
-const SAVED_STORAGE_KEY = "icchey-saved-v1";
 
 export function parseTaka(price: string): number {
   const digits = price.replace(/[^\d]/g, "");
@@ -81,311 +115,402 @@ export function buildCartItemId(
   return variantKey ? `${slug}__${variantKey}` : slug;
 }
 
-function createInitialSeedItems(): CartItem[] {
-  const seedSpecs: {
-    slug: string;
-    quantity: number;
-    variantOverrides?: Record<string, string>;
-  }[] = [
-    {
-      slug: "studio-anc-headphones",
-      quantity: 1,
-      variantOverrides: {
-        Color: "Matte Obsidian",
-        "Edition / Fit": "Standard Over-Ear",
-      },
-    },
-    {
-      slug: "merino-wool-overshirt",
-      quantity: 1,
-      variantOverrides: {
-        Size: "M",
-        Color: "Charcoal",
-      },
-    },
-    {
-      slug: "acetate-polarized-sunglasses",
-      quantity: 1,
-      variantOverrides: {
-        Frame: "Tortoiseshell",
-      },
-    },
-  ];
-
-  const items: CartItem[] = [];
-
-  for (const spec of seedSpecs) {
-    const product = PRODUCTS_CATALOG.find((p) => p.slug === spec.slug);
-    if (!product) continue;
-
-    const defaultVariants = Object.fromEntries(
-      product.variants.map((group) => [
-        group.name,
-        group.options[0]?.displayLabel ?? group.options[0]?.label ?? "",
-      ])
-    );
-    const variants = spec.variantOverrides ?? defaultVariants;
-
-    items.push({
-      id: buildCartItemId(product.slug, variants),
-      slug: product.slug,
-      title: product.title,
-      shortTitle: product.shortTitle,
-      image: product.images[0]?.src ?? "",
-      sellerName: product.seller.name,
-      sellerInitials: product.seller.initials,
-      sellerVerified: product.seller.verified,
-      variants,
-      unitPrice: parseTaka(product.price),
-      originalPrice: parseTaka(product.originalPrice),
-      quantity: spec.quantity,
-      stockCount: product.stockCount,
-      selected: true,
-    });
-  }
-
-  return items;
-}
-
-const DEFAULT_WISHLIST_SLUGS = [
-  "apex-titanium-watch",
-  "barista-espresso-maker",
-  "opal-sphere-desk-lamp",
-  "blue-women-s-handbag",
-];
-
-const SERVER_SNAPSHOT: CartStoreState = {
-  items: createInitialSeedItems(),
-  savedSlugs: DEFAULT_WISHLIST_SLUGS,
-};
-
-let clientState: CartStoreState | null = null;
-const listeners = new Set<() => void>();
-
-function readClientStore(): CartStoreState {
-  if (clientState) return clientState;
-  try {
-    const storedCart = window.localStorage.getItem(STORAGE_KEY);
-    const storedSaved = window.localStorage.getItem(SAVED_STORAGE_KEY);
-    const parsedItems = storedCart
-      ? (JSON.parse(storedCart) as CartItem[])
-      : null;
-    const parsedSaved = storedSaved
-      ? (JSON.parse(storedSaved) as string[])
-      : null;
-    clientState = {
-      items: Array.isArray(parsedItems) ? parsedItems : SERVER_SNAPSHOT.items,
-      savedSlugs: Array.isArray(parsedSaved)
-        ? parsedSaved
-        : SERVER_SNAPSHOT.savedSlugs,
-    };
-  } catch {
-    clientState = SERVER_SNAPSHOT;
-  }
-  return clientState;
-}
-
-function emitChange() {
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
-function writeClientStore(next: CartStoreState) {
-  clientState = next;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next.items));
-    window.localStorage.setItem(
-      SAVED_STORAGE_KEY,
-      JSON.stringify(next.savedSlugs)
-    );
-  } catch {
-    // Ignore storage quota or access errors.
-  }
-  emitChange();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === SAVED_STORAGE_KEY) {
-      clientState = null;
-      emitChange();
-    }
-  };
-
-  window.addEventListener("storage", handleStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", handleStorage);
-  };
-}
-
-function getServerSnapshot(): CartStoreState {
-  return SERVER_SNAPSHOT;
-}
-
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const store = useSyncExternalStore(
-    subscribe,
-    readClientStore,
-    getServerSnapshot
-  );
+  const { user, isLoading: isAuthLoading } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const [items, setItems] = useState<CartItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [isCartLoading, setIsCartLoading] = useState(false);
+  const [cartError, setCartError] = useState<string | null>(null);
+
+  const [wishlistItems, setWishlistItems] = useState<WishlistProductItem[]>([]);
+  const [savedSlugs, setSavedSlugs] = useState<string[]>([]);
+  const [isWishlistLoading, setIsWishlistLoading] = useState(false);
+
+  const applyCartResponse = useCallback((data: CartApiResponse) => {
+    const safeItems = Array.isArray(data.items) ? data.items : [];
+    setItems(safeItems);
+    setTotalCount(
+      typeof data.totalCount === "number"
+        ? data.totalCount
+        : safeItems.reduce((sum, i) => sum + i.quantity, 0)
+    );
+    setCartError(null);
+  }, []);
+
+  const applyWishlistResponse = useCallback((data: WishlistApiResponse) => {
+    const safeItems = Array.isArray(data.items) ? data.items : [];
+    setWishlistItems(safeItems);
+    setSavedSlugs(
+      Array.isArray(data.slugs) ? data.slugs : safeItems.map((i) => i.slug)
+    );
+  }, []);
+
+  const refreshCart = useCallback(async () => {
+    if (!user) {
+      setItems([]);
+      setTotalCount(0);
+      setCartError(null);
+      return;
+    }
+    setIsCartLoading(true);
+    try {
+      const data = await apiRequest<CartApiResponse>("/cart", {
+        method: "GET",
+      });
+      applyCartResponse(data);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setItems([]);
+        setTotalCount(0);
+        setCartError(null);
+      } else {
+        setCartError(
+          err instanceof ApiError ? err.message : "Could not load your cart."
+        );
+      }
+    } finally {
+      setIsCartLoading(false);
+    }
+  }, [applyCartResponse, user]);
+
+  const refreshWishlist = useCallback(async () => {
+    if (!user) {
+      setWishlistItems([]);
+      setSavedSlugs([]);
+      return;
+    }
+    setIsWishlistLoading(true);
+    try {
+      const data = await apiRequest<WishlistApiResponse>("/wishlist", {
+        method: "GET",
+      });
+      applyWishlistResponse(data);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setWishlistItems([]);
+        setSavedSlugs([]);
+      }
+    } finally {
+      setIsWishlistLoading(false);
+    }
+  }, [applyWishlistResponse, user]);
+
+  // Sync cart & wishlist whenever authenticated user changes
+  useEffect(() => {
+    if (isAuthLoading) return;
+    if (!user) {
+      let active = true;
+      window.setTimeout(() => {
+        if (!active) return;
+        setItems([]);
+        setTotalCount(0);
+        setCartError(null);
+        setIsCartLoading(false);
+        setWishlistItems([]);
+        setSavedSlugs([]);
+        setIsWishlistLoading(false);
+      }, 0);
+      return () => {
+        active = false;
+      };
+    }
+
+    let active = true;
+    (async () => {
+      const [cartResult, wishlistResult] = await Promise.allSettled([
+        apiRequest<CartApiResponse>("/cart", { method: "GET" }),
+        apiRequest<WishlistApiResponse>("/wishlist", { method: "GET" }),
+      ]);
+      if (!active) return;
+
+      if (cartResult.status === "fulfilled") {
+        applyCartResponse(cartResult.value);
+      } else {
+        const err = cartResult.reason;
+        if (err instanceof ApiError && err.status === 401) {
+          setItems([]);
+          setTotalCount(0);
+          setCartError(null);
+        } else {
+          setCartError(
+            err instanceof ApiError ? err.message : "Could not load your cart."
+          );
+        }
+      }
+
+      if (wishlistResult.status === "fulfilled") {
+        applyWishlistResponse(wishlistResult.value);
+      } else {
+        setWishlistItems([]);
+        setSavedSlugs([]);
+      }
+
+      setIsCartLoading(false);
+      setIsWishlistLoading(false);
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [applyCartResponse, applyWishlistResponse, isAuthLoading, user]);
+
+  const redirectToLogin = useCallback(() => {
+    const search =
+      typeof window !== "undefined" ? window.location.search : "";
+    const nextPath = `${pathname || "/"}${search}`;
+    router.push(`/login?next=${encodeURIComponent(nextPath)}`);
+  }, [pathname, router]);
 
   const addItem = useCallback(
-    ({ product, variants, quantity }: AddToCartInput) => {
-      const current = readClientStore();
-      const id = buildCartItemId(product.slug, variants);
-      const existing = current.items.find((item) => item.id === id);
-      const nextItems = existing
-        ? current.items.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  quantity: Math.min(item.stockCount, item.quantity + quantity),
-                  selected: true,
-                }
-              : item
-          )
-        : [
-            {
-              id,
-              slug: product.slug,
-              title: product.title,
-              shortTitle: product.shortTitle,
-              image: product.images[0]?.src ?? "",
-              sellerName: product.seller.name,
-              sellerInitials: product.seller.initials,
-              sellerVerified: product.seller.verified,
-              variants,
-              unitPrice: parseTaka(product.price),
-              originalPrice: parseTaka(product.originalPrice),
-              quantity: Math.min(product.stockCount, Math.max(1, quantity)),
-              stockCount: product.stockCount,
-              selected: true,
-            },
-            ...current.items,
-          ];
-      writeClientStore({ ...current, items: nextItems });
+    async ({
+      product,
+      productId,
+      variantId,
+      variants,
+      quantity,
+    }: AddToCartInput): Promise<boolean> => {
+      if (!user) {
+        redirectToLogin();
+        return false;
+      }
+
+      try {
+        const data = await apiRequest<CartApiResponse>("/cart/items", {
+          method: "POST",
+          body: JSON.stringify({
+            ...(productId ? { productId } : { slug: product.slug }),
+            ...(variantId ? { variantId } : {}),
+            variants,
+            quantity: Math.max(1, quantity),
+          }),
+        });
+        applyCartResponse(data);
+        return true;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          redirectToLogin();
+          return false;
+        }
+        setCartError(
+          err instanceof ApiError
+            ? err.message
+            : "Could not add item to cart."
+        );
+        throw err;
+      }
     },
-    []
+    [applyCartResponse, redirectToLogin, user]
   );
 
-  const updateQuantity = useCallback((id: string, quantity: number) => {
-    const current = readClientStore();
-    const nextItems = current.items.map((item) =>
-      item.id === id
-        ? {
-            ...item,
-            quantity: Math.min(item.stockCount, Math.max(1, quantity)),
-          }
-        : item
-    );
-    writeClientStore({ ...current, items: nextItems });
-  }, []);
+  const updateQuantity = useCallback(
+    async (id: string, quantity: number) => {
+      if (!user) return;
+      const safeQty = Math.max(1, quantity);
+      try {
+        const data = await apiRequest<CartApiResponse>(`/cart/items/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ quantity: safeQty }),
+        });
+        applyCartResponse(data);
+      } catch (err) {
+        setCartError(
+          err instanceof ApiError ? err.message : "Could not update quantity."
+        );
+      }
+    },
+    [applyCartResponse, user]
+  );
 
-  const removeItem = useCallback((id: string) => {
-    const current = readClientStore();
-    writeClientStore({
-      ...current,
-      items: current.items.filter((item) => item.id !== id),
-    });
-  }, []);
+  const removeItem = useCallback(
+    async (id: string) => {
+      if (!user) return;
+      try {
+        const data = await apiRequest<CartApiResponse>(`/cart/items/${id}`, {
+          method: "DELETE",
+        });
+        applyCartResponse(data);
+      } catch (err) {
+        setCartError(
+          err instanceof ApiError ? err.message : "Could not remove item."
+        );
+      }
+    },
+    [applyCartResponse, user]
+  );
 
-  const removeSelected = useCallback(() => {
-    const current = readClientStore();
-    writeClientStore({
-      ...current,
-      items: current.items.filter((item) => !item.selected),
-    });
-  }, []);
+  const removeSelected = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await apiRequest<CartApiResponse>("/cart/selected", {
+        method: "DELETE",
+      });
+      applyCartResponse(data);
+    } catch (err) {
+      setCartError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not remove selected items."
+      );
+    }
+  }, [applyCartResponse, user]);
 
-  const toggleSelect = useCallback((id: string) => {
-    const current = readClientStore();
-    writeClientStore({
-      ...current,
-      items: current.items.map((item) =>
-        item.id === id ? { ...item, selected: !item.selected } : item
-      ),
-    });
-  }, []);
+  const toggleSelect = useCallback(
+    async (id: string) => {
+      if (!user) return;
+      const target = items.find((item) => item.id === id);
+      if (!target) return;
+      try {
+        const data = await apiRequest<CartApiResponse>(`/cart/items/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ selected: !target.selected }),
+        });
+        applyCartResponse(data);
+      } catch {
+        // ignore
+      }
+    },
+    [applyCartResponse, items, user]
+  );
 
   const toggleSelectSeller = useCallback(
-    (sellerName: string, checked: boolean) => {
-      const current = readClientStore();
-      writeClientStore({
-        ...current,
-        items: current.items.map((item) =>
-          item.sellerName === sellerName ? { ...item, selected: checked } : item
-        ),
-      });
+    async (sellerName: string, checked: boolean) => {
+      if (!user) return;
+      try {
+        const data = await apiRequest<CartApiResponse>("/cart/select-all", {
+          method: "PATCH",
+          body: JSON.stringify({ selected: checked, storeName: sellerName }),
+        });
+        applyCartResponse(data);
+      } catch {
+        // ignore
+      }
     },
-    []
+    [applyCartResponse, user]
   );
 
-  const toggleSelectAll = useCallback((checked: boolean) => {
-    const current = readClientStore();
-    writeClientStore({
-      ...current,
-      items: current.items.map((item) => ({ ...item, selected: checked })),
-    });
-  }, []);
-
-  const saveForLater = useCallback((id: string) => {
-    const current = readClientStore();
-    const target = current.items.find((item) => item.id === id);
-    if (!target) return;
-    const nextSaved = current.savedSlugs.includes(target.slug)
-      ? current.savedSlugs
-      : [target.slug, ...current.savedSlugs];
-    writeClientStore({
-      items: current.items.filter((item) => item.id !== id),
-      savedSlugs: nextSaved,
-    });
-  }, []);
-
-  const clearCart = useCallback(() => {
-    const current = readClientStore();
-    writeClientStore({ ...current, items: [] });
-  }, []);
-
-  const toggleWishlist = useCallback((slug: string) => {
-    const current = readClientStore();
-    const exists = current.savedSlugs.includes(slug);
-    writeClientStore({
-      ...current,
-      savedSlugs: exists
-        ? current.savedSlugs.filter((item) => item !== slug)
-        : [slug, ...current.savedSlugs],
-    });
-  }, []);
-
-  const removeFromWishlist = useCallback((slug: string) => {
-    const current = readClientStore();
-    writeClientStore({
-      ...current,
-      savedSlugs: current.savedSlugs.filter((item) => item !== slug),
-    });
-  }, []);
-
-  const clearWishlist = useCallback(() => {
-    const current = readClientStore();
-    writeClientStore({ ...current, savedSlugs: [] });
-  }, []);
-
-  const totalCount = useMemo(
-    () => store.items.reduce((sum, item) => sum + item.quantity, 0),
-    [store.items]
+  const toggleSelectAll = useCallback(
+    async (checked: boolean) => {
+      if (!user) return;
+      try {
+        const data = await apiRequest<CartApiResponse>("/cart/select-all", {
+          method: "PATCH",
+          body: JSON.stringify({ selected: checked }),
+        });
+        applyCartResponse(data);
+      } catch {
+        // ignore
+      }
+    },
+    [applyCartResponse, user]
   );
+
+  const saveForLater = useCallback(
+    async (id: string) => {
+      if (!user) return;
+      const target = items.find((item) => item.id === id);
+      if (!target) return;
+      try {
+        const [wishRes, cartRes] = await Promise.all([
+          apiRequest<WishlistApiResponse>("/wishlist/items", {
+            method: "POST",
+            body: JSON.stringify({
+              ...(target.productId
+                ? { productId: target.productId }
+                : { slug: target.slug }),
+            }),
+          }),
+          apiRequest<CartApiResponse>(`/cart/items/${id}`, {
+            method: "DELETE",
+          }),
+        ]);
+        applyWishlistResponse(wishRes);
+        applyCartResponse(cartRes);
+      } catch {
+        // ignore
+      }
+    },
+    [applyCartResponse, applyWishlistResponse, items, user]
+  );
+
+  const clearCart = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await apiRequest<CartApiResponse>("/cart", {
+        method: "DELETE",
+      });
+      applyCartResponse(data);
+    } catch {
+      // ignore
+    }
+  }, [applyCartResponse, user]);
+
+  const toggleWishlist = useCallback(
+    async (slug: string): Promise<boolean | null> => {
+      if (!user) {
+        redirectToLogin();
+        return null;
+      }
+      try {
+        const data = await apiRequest<WishlistApiResponse>("/wishlist/toggle", {
+          method: "POST",
+          body: JSON.stringify({ slug }),
+        });
+        applyWishlistResponse(data);
+        return Boolean(data.saved);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          redirectToLogin();
+        }
+        return null;
+      }
+    },
+    [applyWishlistResponse, redirectToLogin, user]
+  );
+
+  const removeFromWishlist = useCallback(
+    async (slugOrId: string) => {
+      if (!user) return;
+      try {
+        const data = await apiRequest<WishlistApiResponse>(
+          `/wishlist/items/${encodeURIComponent(slugOrId)}`,
+          { method: "DELETE" }
+        );
+        applyWishlistResponse(data);
+      } catch {
+        // ignore
+      }
+    },
+    [applyWishlistResponse, user]
+  );
+
+  const clearWishlist = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await apiRequest<WishlistApiResponse>("/wishlist", {
+        method: "DELETE",
+      });
+      applyWishlistResponse(data);
+    } catch {
+      // ignore
+    }
+  }, [applyWishlistResponse, user]);
 
   const value = useMemo<CartContextValue>(
     () => ({
-      items: store.items,
-      savedSlugs: store.savedSlugs,
+      items,
+      wishlistItems,
+      savedSlugs,
       totalCount,
+      isCartLoading,
+      isWishlistLoading,
+      cartError,
+      refreshCart,
+      refreshWishlist,
       addItem,
       updateQuantity,
       removeItem,
@@ -400,9 +525,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
       clearWishlist,
     }),
     [
-      store.items,
-      store.savedSlugs,
+      items,
+      wishlistItems,
+      savedSlugs,
       totalCount,
+      isCartLoading,
+      isWishlistLoading,
+      cartError,
+      refreshCart,
+      refreshWishlist,
       addItem,
       updateQuantity,
       removeItem,

@@ -1,21 +1,22 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { CategoryColorKey, CategoryItem } from "@/types/marketplace";
+import { LayoutGrid } from "lucide-react";
+import type { CategoryItem } from "@/types/marketplace";
 
-const CATEGORY_BG_CLASSES: Record<CategoryColorKey, string> = {
-  teal: "bg-cat-teal",
-  blue: "bg-cat-blue",
-  coral: "bg-cat-coral",
-  olive: "bg-cat-olive",
-  rose: "bg-cat-rose",
-  sage: "bg-cat-sage",
-  lavender: "bg-cat-lavender",
-  apricot: "bg-cat-apricot",
-  butter: "bg-cat-butter",
-  sky: "bg-cat-sky",
-  mint: "bg-cat-mint",
-  sand: "bg-cat-sand",
-};
+function optimizeCategoryImage(url: string): string {
+  if (!url) return "";
+  const marker = "/image/upload/";
+  const idx = url.indexOf(marker);
+  if (idx === -1 || !url.includes("res.cloudinary.com")) {
+    return url;
+  }
+  const after = url.slice(idx + marker.length);
+  if (after.startsWith("f_auto") || after.startsWith("c_fill")) {
+    return url;
+  }
+  // Smart subject-centered 4:3 fill so photos sit edge-to-edge with zero sidebars
+  return `${url.slice(0, idx + marker.length)}f_auto,q_auto:good,w_480,h_360,c_fill,g_auto/${after}`;
+}
 
 interface CategoryCardProps {
   category: CategoryItem;
@@ -28,10 +29,12 @@ export function CategoryCard({
   isExiting = false,
   isEntering = false,
 }: CategoryCardProps) {
+  const imageSrc = optimizeCategoryImage(category.image);
+
   return (
     <Link
       href={category.href}
-      className={`group flex flex-col items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-2 transition-all duration-200 ease-out hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${CATEGORY_BG_CLASSES[category.color]} ${
+      className={`group flex flex-col overflow-hidden border border-border bg-surface shadow-card transition-all duration-200 ease-out hover:border-primary hover:shadow-card-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
         isExiting
           ? "translate-y-2 scale-95 opacity-0"
           : isEntering
@@ -39,20 +42,31 @@ export function CategoryCard({
             : ""
       }`}
     >
-      <div className="relative h-[68px] w-full overflow-hidden sm:h-[76px]">
-        <Image
-          src={category.image}
-          alt={category.name}
-          fill
-          loading="eager"
-          sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 17vw"
-          className="object-contain transition-transform duration-200 ease-enter group-hover:scale-105"
-        />
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-subtle">
+        {imageSrc ? (
+          <Image
+            src={imageSrc}
+            alt={category.name}
+            fill
+            sizes="(max-width: 639px) 33vw, (max-width: 1023px) 25vw, 17vw"
+            className="object-cover transition-transform duration-300 ease-enter group-hover:scale-105"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-on-surface-muted transition-colors group-hover:text-primary">
+            <LayoutGrid
+              className="h-6 w-6"
+              strokeWidth={1.4}
+              aria-hidden="true"
+            />
+          </div>
+        )}
       </div>
 
-      <span className="max-w-full truncate text-center text-[12px] font-medium leading-4 text-primary sm:text-[13px]">
-        {category.name}
-      </span>
+      <div className="flex items-center justify-center border-t border-border bg-surface px-2 py-2">
+        <span className="max-w-full truncate text-center text-[12px] font-semibold leading-4 text-primary sm:text-[13px]">
+          {category.name}
+        </span>
+      </div>
     </Link>
   );
 }

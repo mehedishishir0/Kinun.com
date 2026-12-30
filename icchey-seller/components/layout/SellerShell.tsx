@@ -19,6 +19,7 @@ import {
   Store,
   Tag,
   X,
+  Zap,
 } from "lucide-react";
 import { useSellerAuth } from "@/components/auth/SellerAuthContext";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -28,6 +29,7 @@ const SELLER_NAV = [
   { label: "Products", href: "/products", icon: Package },
   { label: "Orders", href: "/orders", icon: ShoppingCart },
   { label: "Reviews", href: "/reviews", icon: Star },
+  { label: "Flash Deals", href: "/flash-deals", icon: Zap },
   { label: "Promo Codes", href: "/promo-codes", icon: Tag },
   { label: "Messages", href: "/messages", icon: MessageSquare },
   { label: "Notifications", href: "/notifications", icon: Bell },

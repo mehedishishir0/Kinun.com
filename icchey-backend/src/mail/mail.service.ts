@@ -24,6 +24,16 @@ interface SendSellerStatusEmailInput {
   reason?: string | null;
 }
 
+interface SendFlashDealStatusEmailInput {
+  to: string;
+  firstName: string;
+  storeName: string;
+  campaignTitle: string;
+  productTitle: string;
+  status: "APPROVED" | "REJECTED";
+  reason?: string | null;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -289,6 +299,72 @@ export class MailService {
       text,
       html,
       isRejected ? "seller-rejected" : "seller-suspended"
+    );
+  }
+
+  async sendFlashDealStatusEmail(
+    input: SendFlashDealStatusEmailInput
+  ): Promise<void> {
+    const safeName = escapeHtml(input.firstName);
+    const safeProduct = escapeHtml(input.productTitle);
+    const safeCampaign = escapeHtml(input.campaignTitle);
+    const isApproved = input.status === "APPROVED";
+
+    const subject = isApproved
+      ? `Approved: "${input.productTitle}" is selected for ${input.campaignTitle}`
+      : `Update: Flash deal submission for "${input.productTitle}"`;
+
+    const badgeBg = isApproved ? "#DCFCE7" : "#FEE2E2";
+    const badgeColor = isApproved ? "#14532D" : "#7F1D1D";
+    const badgeLabel = isApproved ? "Approved" : "Rejected";
+    const reasonBlock =
+      !isApproved && input.reason?.trim()
+        ? `<div style="background:#FAF8F5;border:1px solid #E7E2D8;padding:12px 14px;font-size:13px;line-height:1.5;color:#1F2937;margin-bottom:16px;"><strong>Reason:</strong> ${escapeHtml(input.reason.trim())}</div>`
+        : "";
+
+    const text = [
+      `Hi ${input.firstName},`,
+      "",
+      isApproved
+        ? `Great news! Your product "${input.productTitle}" for ${input.storeName} has been approved for the Flash Deals campaign "${input.campaignTitle}".`
+        : `Your Flash Deals submission for "${input.productTitle}" in "${input.campaignTitle}" was not approved.`,
+      !isApproved && input.reason?.trim() ? `Reason: ${input.reason.trim()}` : "",
+      "",
+      "— Icchey Team",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const html = `
+      <div style="background:#FAF8F5;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#1F2937;">
+        <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E2D8;padding:32px;">
+          <div style="font-size:20px;font-weight:600;color:#0F172A;margin-bottom:4px;">Icchey</div>
+          <div style="height:2px;width:40px;background:#C8A24A;margin-bottom:24px;"></div>
+          <div style="display:inline-block;background:${badgeBg};color:${badgeColor};font-size:11px;font-weight:600;padding:4px 10px;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:14px;">
+            Flash Deal · ${badgeLabel}
+          </div>
+          <h1 style="font-size:19px;font-weight:600;color:#0F172A;margin:0 0 12px;">
+            ${isApproved ? "Your product is in Flash Deals!" : "Flash Deal Submission Update"}
+          </h1>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 14px;color:#4B5563;">
+            Hi ${safeName}, ${
+              isApproved
+                ? `your product <strong>${safeProduct}</strong> has been approved for <strong>${safeCampaign}</strong>.`
+                : `your submission for <strong>${safeProduct}</strong> in <strong>${safeCampaign}</strong> was not approved.`
+            }
+          </p>
+          ${reasonBlock}
+          <p style="font-size:12px;line-height:1.5;margin:16px 0 0;color:#6B7280;">— Icchey Team</p>
+        </div>
+      </div>
+    `;
+
+    await this.dispatchEmail(
+      input.to,
+      subject,
+      text,
+      html,
+      isApproved ? "flash-deal-approved" : "flash-deal-rejected"
     );
   }
 

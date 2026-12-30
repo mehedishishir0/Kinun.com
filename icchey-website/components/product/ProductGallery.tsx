@@ -5,6 +5,7 @@ import Image from "next/image";
 import {
   ChevronLeft,
   ChevronRight,
+  Package,
   PlayCircle,
   X,
   ZoomIn,
@@ -35,6 +36,8 @@ export function ProductGallery({
   const [lightboxZoom, setLightboxZoom] = useState(1);
 
   const activeImage = images[selectedIndex] ?? images[0];
+  const hasVideo = Boolean(videoUrl);
+  const hasImages = images.length > 0;
 
   useEffect(() => {
     if (!isLightboxOpen) return;
@@ -68,7 +71,7 @@ export function ProductGallery({
   return (
     <div className="flex flex-col gap-3">
       <div className="relative aspect-square w-full overflow-hidden border border-border bg-surface">
-        {isVideoActive ? (
+        {isVideoActive && hasVideo ? (
           <video
             key={videoUrl}
             src={videoUrl}
@@ -79,6 +82,10 @@ export function ProductGallery({
             className="h-full w-full bg-primary object-cover"
             aria-label={`${productTitle} product video`}
           />
+        ) : !hasImages ? (
+          <div className="flex h-full w-full items-center justify-center bg-surface-subtle text-on-surface-muted">
+            <Package className="h-12 w-12" strokeWidth={1.35} aria-hidden="true" />
+          </div>
         ) : (
           <div
             onMouseEnter={() => setIsHoverZoomed(true)}
@@ -112,11 +119,13 @@ export function ProductGallery({
           </div>
         )}
 
-        <span className="pointer-events-none absolute left-3 top-3 bg-error-container px-2.5 py-1 text-[12px] font-semibold leading-4 tracking-[0.25px] text-error-text tabular-nums">
-          {discountBadge}
-        </span>
+        {discountBadge && (
+          <span className="pointer-events-none absolute left-3 top-3 bg-error-container px-2.5 py-1 text-[12px] font-semibold leading-4 tracking-[0.25px] text-error-text tabular-nums">
+            {discountBadge}
+          </span>
+        )}
 
-        {!isVideoActive && (
+        {!isVideoActive && hasImages && (
           <button
             type="button"
             onClick={openLightbox}
@@ -128,12 +137,12 @@ export function ProductGallery({
         )}
       </div>
 
-      <div className="grid grid-cols-4 gap-2">
-        {images.slice(0, 3).map((image, index) => {
+      <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
+        {images.map((image, index) => {
           const isSelected = !isVideoActive && selectedIndex === index;
           return (
             <button
-              key={image.src}
+              key={`${image.src}-${index}`}
               type="button"
               onClick={() => {
                 setIsVideoActive(false);
@@ -158,20 +167,22 @@ export function ProductGallery({
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => setIsVideoActive(true)}
-          aria-label="Play product video"
-          aria-pressed={isVideoActive}
-          className={`flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 bg-surface-subtle text-primary transition-colors duration-150 ease-out hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            isVideoActive
-              ? "border-2 border-primary"
-              : "border border-border hover:border-primary"
-          }`}
-        >
-          <PlayCircle className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />
-          <span className="text-[12px] font-medium leading-4">Video</span>
-        </button>
+        {hasVideo && (
+          <button
+            type="button"
+            onClick={() => setIsVideoActive(true)}
+            aria-label="Play product video"
+            aria-pressed={isVideoActive}
+            className={`flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 bg-surface-subtle text-primary transition-colors duration-150 ease-out hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              isVideoActive
+                ? "border-2 border-primary"
+                : "border border-border hover:border-primary"
+            }`}
+          >
+            <PlayCircle className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />
+            <span className="text-[12px] font-medium leading-4">Video</span>
+          </button>
+        )}
       </div>
 
       {isLightboxOpen && (

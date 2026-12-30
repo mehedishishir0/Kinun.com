@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -134,6 +135,34 @@ export class ProductsController {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
       sort,
+    });
+  }
+
+  @Get("products/feed")
+  @Header("Cache-Control", "no-store")
+  async getPublicFeed(
+    @Query("tab") tab?: string,
+    @Query("category") category?: string,
+    @Query("store") store?: string,
+    @Query("q") q?: string,
+    @Query("minPrice") minPrice?: string,
+    @Query("maxPrice") maxPrice?: string,
+    @Query("minRating") minRating?: string,
+    @Query("sort") sort?: string,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string
+  ) {
+    return this.productsService.getPublicProductFeed({
+      tab,
+      category,
+      store,
+      q,
+      minPrice: minPrice !== undefined && minPrice !== "" ? Number(minPrice) : undefined,
+      maxPrice: maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : undefined,
+      minRating: minRating !== undefined && minRating !== "" ? Number(minRating) : undefined,
+      sort,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
     });
   }
 

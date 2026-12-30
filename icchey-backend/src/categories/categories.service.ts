@@ -47,12 +47,21 @@ type CategoryWithMeta = Category & {
 
 @Injectable()
 export class CategoriesService {
+  private publicCache: SafeCategory[] | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploadService: UploadService
   ) {}
 
+  private invalidatePublicCache(): void {
+    this.publicCache = null;
+  }
+
   async listPublicCategories(): Promise<SafeCategory[]> {
+    if (this.publicCache) {
+      return this.publicCache;
+    }
     const rows = await this.prisma.category.findMany({
       where: { isActive: true },
       include: {
@@ -61,7 +70,9 @@ export class CategoriesService {
       },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     });
-    return rows.map((row) => this.toSafeCategory(row));
+    const mapped = rows.map((row) => this.toSafeCategory(row));
+    this.publicCache = mapped;
+    return mapped;
   }
 
   async getCategoryAttributes(idOrSlug: string) {
@@ -131,6 +142,7 @@ export class CategoriesService {
       },
     });
 
+    this.invalidatePublicCache();
     return this.toSafeCategory(created);
   }
 
@@ -197,6 +209,7 @@ export class CategoriesService {
       },
     });
 
+    this.invalidatePublicCache();
     return this.toSafeCategory(updated);
   }
 
@@ -230,6 +243,7 @@ export class CategoriesService {
       await this.uploadService.deleteImage(existing.imagePublicId);
     }
 
+    this.invalidatePublicCache();
     return this.toSafeCategory(updated);
   }
 
@@ -252,6 +266,7 @@ export class CategoriesService {
     });
 
     await this.uploadService.deleteImage(existing.imagePublicId);
+    this.invalidatePublicCache();
     return this.toSafeCategory(updated);
   }
 
@@ -278,6 +293,7 @@ export class CategoriesService {
 
     await this.prisma.category.delete({ where: { id } });
     await this.uploadService.deleteImage(existing.imagePublicId);
+    this.invalidatePublicCache();
 
     return { message: "Category deleted successfully." };
   }

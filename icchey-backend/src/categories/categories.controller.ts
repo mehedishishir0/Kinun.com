@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -30,6 +31,7 @@ export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}
 
   @Get("categories")
+  @Header("Cache-Control", "no-store")
   async listPublic() {
     const categories = await this.categoriesService.listPublicCategories();
     return { categories };

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
+  FlashDealStatus,
   Prisma,
   ProductStatus,
   StoreStatus,
@@ -107,6 +108,15 @@ export interface AdminProductSellerInfo {
 
 export interface SafeAdminProduct extends SafeProduct {
   seller: AdminProductSellerInfo;
+}
+
+export interface SafePublicProduct extends SafeProduct {
+  storeLogoUrl: string | null;
+  storeRating: number;
+  storeReviewCount: number;
+  storeProductCount: number;
+  storeVerified: boolean;
+  activeFlashPrice: number | null;
 }
 
 export interface SafeProduct {
@@ -538,7 +548,261 @@ export class ProductsService {
     };
   }
 
-  async getPublicProductBySlug(slug: string): Promise<SafeProduct> {
+  async getPublicProductFeed(params: {
+    tab?: string;
+    category?: string;
+    store?: string;
+    q?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    minRating?: number;
+    sort?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = Math.max(1, Math.floor(Number(params.page) || 1));
+    const limit = Math.min(24, Math.max(1, Math.floor(Number(params.limit) || 8)));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ProductWhereInput = {
+      status: ProductStatus.ACTIVE,
+      store: {
+        status: StoreStatus.APPROVED,
+        isPaused: false,
+      },
+      category: { isActive: true },
+    };
+
+    if (params.store?.trim()) {
+      const storeKey = params.store.trim();
+      where.store = {
+        status: StoreStatus.APPROVED,
+        isPaused: false,
+        OR: [{ slug: storeKey }, { id: storeKey }],
+      };
+    }
+
+    if (params.q?.trim()) {
+      const needle = params.q.trim();
+      where.OR = [
+        { title: { contains: needle, mode: "insensitive" } },
+        { brand: { contains: needle, mode: "insensitive" } },
+        { store: { name: { contains: needle, mode: "insensitive" } } },
+      ];
+    }
+
+    if (params.category?.trim()) {
+      const catKeys = params.category
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean);
+
+      if (catKeys.length > 0) {
+        const cats = await this.prisma.category.findMany({
+          where: {
+            OR: [{ slug: { in: catKeys } }, { id: { in: catKeys } }],
+          },
+          select: { id: true, children: { select: { id: true } } },
+        });
+        const categoryIds = Array.from(
+          new Set(
+            cats.flatMap((c) => [c.id, ...c.children.map((child) => child.id)])
+          )
+        );
+        if (categoryIds.length === 0) {
+          return {
+            items: [],
+            page,
+            limit,
+            nextPage: null,
+            hasMore: false,
+            total: 0,
+          };
+        }
+        where.categoryId = { in: categoryIds };
+      }
+    }
+
+    const minPrice =
+      params.minPrice !== undefined && Number.isFinite(params.minPrice) && params.minPrice >= 0
+        ? params.minPrice
+        : undefined;
+    const maxPrice =
+      params.maxPrice !== undefined && Number.isFinite(params.maxPrice) && params.maxPrice >= 0
+        ? params.maxPrice
+        : undefined;
+
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      const range: Prisma.FloatFilter = {};
+      if (minPrice !== undefined) range.gte = minPrice;
+      if (maxPrice !== undefined) range.lte = maxPrice;
+
+      where.variants = {
+        some: {
+          OR: [
+            { salePrice: { not: null, gt: 0, ...range } },
+            {
+              AND: [
+                { OR: [{ salePrice: null }, { salePrice: { lte: 0 } }] },
+                { price: range },
+              ],
+            },
+          ],
+        },
+      };
+    }
+
+    if (
+      params.minRating !== undefined &&
+      Number.isFinite(params.minRating) &&
+      params.minRating > 0
+    ) {
+      where.rating = { gte: params.minRating };
+    }
+
+    const sortKey = params.sort || params.tab || "trending";
+    const isPriceSort = sortKey === "price-asc" || sortKey === "price-desc";
+
+    let orderBy: Prisma.ProductOrderByWithRelationInput[];
+    if (sortKey === "best-sellers" || sortKey === "sold-desc") {
+      orderBy = [
+        { soldCount: "desc" },
+        { reviewCount: "desc" },
+        { createdAt: "desc" },
+        { id: "asc" },
+      ];
+    } else if (sortKey === "rating-desc") {
+      orderBy = [
+        { rating: "desc" },
+        { reviewCount: "desc" },
+        { createdAt: "desc" },
+        { id: "asc" },
+      ];
+    } else if (sortKey === "new-arrivals") {
+      orderBy = [{ createdAt: "desc" }, { id: "asc" }];
+    } else {
+      orderBy = [
+        { soldCount: "desc" },
+        { rating: "desc" },
+        { createdAt: "desc" },
+        { id: "asc" },
+      ];
+    }
+
+    const selectCard = {
+      id: true,
+      slug: true,
+      title: true,
+      rating: true,
+      reviewCount: true,
+      soldCount: true,
+      store: { select: { name: true } },
+      category: { select: { name: true, slug: true } },
+      images: {
+        orderBy: { sortOrder: "asc" as const },
+        take: 2,
+        select: { url: true },
+      },
+      variants: {
+        select: { price: true, salePrice: true, stock: true },
+      },
+    };
+
+    const mapRow = (row: {
+      id: string;
+      slug: string;
+      title: string;
+      rating: number;
+      reviewCount: number;
+      soldCount: number;
+      store: { name: string };
+      category: { name: string; slug: string };
+      images: { url: string }[];
+      variants: { price: number; salePrice: number | null; stock: number }[];
+    }) => {
+      const effectivePrices = row.variants
+        .map((v) =>
+          v.salePrice !== null && v.salePrice > 0 ? v.salePrice : v.price
+        )
+        .filter((p) => p > 0);
+      const regularPrices = row.variants
+        .map((v) => v.price)
+        .filter((p) => p > 0);
+      const price =
+        effectivePrices.length > 0 ? Math.min(...effectivePrices) : 0;
+      const originalPrice =
+        regularPrices.length > 0 ? Math.min(...regularPrices) : price;
+      const totalStock = row.variants.reduce((sum, v) => sum + v.stock, 0);
+
+      return {
+        id: row.id,
+        slug: row.slug,
+        title: row.title,
+        seller: row.store.name,
+        categoryName: row.category.name,
+        categorySlug: row.category.slug,
+        images: row.images.map((i) => i.url),
+        price,
+        originalPrice,
+        rating: row.rating,
+        reviewCount: row.reviewCount,
+        soldCount: row.soldCount,
+        totalStock,
+      };
+    };
+
+    if (isPriceSort) {
+      const allRows = await this.prisma.product.findMany({
+        where,
+        select: selectCard,
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      });
+      const mappedAll = allRows.map(mapRow);
+      mappedAll.sort((a, b) =>
+        sortKey === "price-asc" ? a.price - b.price : b.price - a.price
+      );
+      const items = mappedAll.slice(skip, skip + limit);
+      const hasMore = skip + limit < mappedAll.length;
+      return {
+        items,
+        page,
+        limit,
+        nextPage: hasMore ? page + 1 : null,
+        hasMore,
+        ...(page === 1 ? { total: mappedAll.length } : {}),
+      };
+    }
+
+    const rowsPromise = this.prisma.product.findMany({
+      where,
+      select: selectCard,
+      orderBy,
+      skip,
+      take: limit + 1,
+    });
+
+    // Only run COUNT(*) on first page; subsequent infinite-scroll pages use take: limit + 1
+    const [rows, total] =
+      page === 1
+        ? await Promise.all([rowsPromise, this.prisma.product.count({ where })])
+        : [await rowsPromise, undefined];
+
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = sliced.map(mapRow);
+
+    return {
+      items,
+      page,
+      limit,
+      nextPage: hasMore ? page + 1 : null,
+      hasMore,
+      ...(total !== undefined ? { total } : {}),
+    };
+  }
+
+  async getPublicProductBySlug(slug: string): Promise<SafePublicProduct> {
+    const now = new Date();
     const row = await this.prisma.product.findFirst({
       where: {
         slug,
@@ -549,12 +813,47 @@ export class ProductsService {
         },
         category: { isActive: true },
       },
-      include: PRODUCT_INCLUDE,
+      include: {
+        ...PRODUCT_INCLUDE,
+        store: {
+          select: {
+            ...PRODUCT_INCLUDE.store.select,
+            _count: {
+              select: {
+                products: { where: { status: ProductStatus.ACTIVE } },
+              },
+            },
+          },
+        },
+        flashDealItems: {
+          where: {
+            status: FlashDealStatus.APPROVED,
+            campaign: {
+              isActive: true,
+              startAt: { lte: now },
+              endAt: { gt: now },
+            },
+          },
+          orderBy: { flashPrice: "asc" },
+          take: 1,
+          select: { flashPrice: true },
+        },
+      },
     });
     if (!row) {
       throw new NotFoundException("Product not found.");
     }
-    return this.toSafeProduct(row);
+
+    const base = this.toSafeProduct(row);
+    return {
+      ...base,
+      storeLogoUrl: row.store.logoUrl ?? null,
+      storeRating: row.store.rating ?? 0,
+      storeReviewCount: row.store.reviewCount ?? 0,
+      storeProductCount: row.store._count?.products ?? 1,
+      storeVerified: row.store.status === StoreStatus.APPROVED,
+      activeFlashPrice: row.flashDealItems[0]?.flashPrice ?? null,
+    };
   }
 
   private assertSellerApproved(store: Store): void {

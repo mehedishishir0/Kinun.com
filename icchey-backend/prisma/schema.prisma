@@ -50,6 +50,8 @@ model User {
   refreshTokens RefreshToken[]
   otpCodes      OtpCode[]
   store         Store?
+  cartItems     CartItem[]
+  wishlistItems WishlistItem[]
 
   @@index([email])
   @@index([phone])
@@ -94,6 +96,7 @@ model Store {
 
   products        Product[]
   promoCodes      PromoCode[]
+  flashDealItems  FlashDealItem[]
 
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
@@ -159,6 +162,9 @@ model Product {
   images         ProductImage[]
   variants       ProductVariant[]
   promoCodes     PromoCodeProduct[]
+  flashDealItems FlashDealItem[]
+  cartItems      CartItem[]
+  wishlistItems  WishlistItem[]
 
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -180,14 +186,15 @@ model ProductImage {
 }
 
 model ProductVariant {
-  id        String  @id @default(cuid())
+  id        String     @id @default(cuid())
   productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  attrs     Json    @default("{}")
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  attrs     Json       @default("{}")
   price     Float
   salePrice Float?
-  stock     Int     @default(0)
+  stock     Int        @default(0)
   sku       String
+  cartItems CartItem[]
 
   @@index([productId])
   @@index([sku])
@@ -250,6 +257,89 @@ model PromoCodeProduct {
   product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@unique([promoCodeId, productId])
+  @@index([productId])
+}
+
+enum FlashDealStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model FlashCampaign {
+  id                 String          @id @default(cuid())
+  title              String
+  startAt            DateTime
+  endAt              DateTime
+  minDiscountPercent Int             @default(10)
+  minStock           Int             @default(1)
+  maxSlots           Int             @default(12)
+  isActive           Boolean         @default(true)
+
+  items              FlashDealItem[]
+
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([isActive, startAt, endAt])
+  @@index([createdAt])
+}
+
+model FlashDealItem {
+  id               String          @id @default(cuid())
+  campaignId       String
+  campaign         FlashCampaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  storeId          String
+  store            Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  flashPrice       Float
+  flashStock       Int?
+  soldCount        Int             @default(0)
+  sortOrder        Int             @default(0)
+  status           FlashDealStatus @default(PENDING)
+  rejectionReason  String?
+  submittedByAdmin Boolean         @default(false)
+
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@unique([campaignId, productId])
+  @@index([campaignId, status, sortOrder])
+  @@index([storeId, status])
+  @@index([productId])
+}
+
+model CartItem {
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  quantity  Int             @default(1)
+  selected  Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([userId, productId, variantId])
+  @@index([userId])
+  @@index([productId])
+  @@index([variantId])
+}
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId])
   @@index([productId])
 }
 

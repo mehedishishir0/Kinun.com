@@ -22,6 +22,7 @@ import {
   Tag,
   Users,
   X,
+  Zap,
 } from "lucide-react";
 import { useAdminAuth } from "@/components/auth/AdminAuthContext";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -33,6 +34,7 @@ const ADMIN_NAV = [
   { label: "Customers", href: "/customers", icon: Users },
   { label: "Categories", href: "/categories", icon: FolderTree },
   { label: "Products", href: "/products", icon: Package },
+  { label: "Flash Deals", href: "/flash-deals", icon: Zap },
   { label: "Promo Codes", href: "/promo-codes", icon: Tag },
   { label: "Reviews", href: "/reviews", icon: Star },
   { label: "Subscriptions", href: "/subscriptions", icon: Crown },

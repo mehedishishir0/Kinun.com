@@ -1,27 +1,67 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface CountdownTimerProps {
   initialSeconds?: number;
+  endAt?: string;
+  onExpire?: () => void;
 }
 
 function formatSegment(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+function getSecondsUntil(endAt: string): number {
+  const targetMs = Date.parse(endAt);
+  if (Number.isNaN(targetMs)) return 0;
+  return Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+}
+
 export function CountdownTimer({
   initialSeconds = 4 * 3600 + 18 * 60 + 22,
+  endAt,
+  onExpire,
 }: CountdownTimerProps) {
-  const [remaining, setRemaining] = useState(initialSeconds);
+  const [remaining, setRemaining] = useState<number>(() =>
+    endAt ? getSecondsUntil(endAt) : initialSeconds
+  );
+  const expiredCalledRef = useRef(false);
+  const onExpireRef = useRef(onExpire);
 
   useEffect(() => {
-    const interval = window.setInterval(() => {
-      setRemaining((prev) => (prev > 0 ? prev - 1 : initialSeconds));
-    }, 1000);
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
 
+  useEffect(() => {
+    expiredCalledRef.current = false;
+
+    const tick = () => {
+      if (endAt) {
+        const next = getSecondsUntil(endAt);
+        setRemaining(next);
+        if (next <= 0 && !expiredCalledRef.current) {
+          expiredCalledRef.current = true;
+          onExpireRef.current?.();
+        }
+      } else {
+        setRemaining((prev) => {
+          if (prev > 1) return prev - 1;
+          if (onExpireRef.current) {
+            if (!expiredCalledRef.current) {
+              expiredCalledRef.current = true;
+              onExpireRef.current();
+            }
+            return 0;
+          }
+          return initialSeconds;
+        });
+      }
+    };
+
+    const interval = window.setInterval(tick, 1000);
     return () => window.clearInterval(interval);
-  }, [initialSeconds]);
+  }, [endAt, initialSeconds]);
 
   const hours = Math.floor(remaining / 3600);
   const minutes = Math.floor((remaining % 3600) / 60);

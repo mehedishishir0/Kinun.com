@@ -1,98 +1,230 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Package, RefreshCw } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductCardSkeleton } from "@/components/ui/ProductCardSkeleton";
-import { COLLECTION_PRODUCTS, COLLECTION_TABS } from "@/data/home";
-import { PRODUCTS_CATALOG } from "@/data/products";
 import type { CollectionProduct, CollectionTabKey } from "@/types/marketplace";
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
+  "http://localhost:4000/api/v1";
+
+const COLLECTION_TABS: { key: CollectionTabKey; label: string }[] = [
+  { key: "trending", label: "Trending Products" },
+  { key: "best-sellers", label: "Best Sellers" },
+  { key: "new-arrivals", label: "New Arrivals" },
+];
+
 const INITIAL_BATCH_SIZE = 8;
-const LOAD_MORE_BATCH_SIZE = 4;
-const LOAD_DELAY_MS = 650;
-const TAB_SWITCH_DELAY_MS = 320;
+const LOAD_MORE_BATCH_SIZE = 8;
 
-const CATALOG_POOL: CollectionProduct[] = PRODUCTS_CATALOG.map((product) => ({
-  id: product.slug,
-  seller: product.seller.name,
-  title: product.title,
-  image: product.images[0].src,
-  images: product.images.map((img) => img.src),
-  price: product.price,
-  soldCount: product.soldCount,
-  href: `/products/${product.slug}`,
-}));
+interface ApiFeedItem {
+  id: string;
+  slug: string;
+  title: string;
+  seller: string;
+  categoryName: string;
+  categorySlug: string;
+  images: string[];
+  price: number;
+  originalPrice: number;
+  rating: number;
+  reviewCount: number;
+  soldCount: number;
+  totalStock: number;
+}
 
-function getFeedSource(tab: CollectionTabKey): CollectionProduct[] {
-  const curated = COLLECTION_PRODUCTS[tab];
-  const seen = new Set<string>();
-  const unique: CollectionProduct[] = [];
+interface ApiFeedResponse {
+  items: ApiFeedItem[];
+  page: number;
+  limit: number;
+  nextPage: number | null;
+  hasMore: boolean;
+  total?: number;
+}
 
-  for (const item of [...curated, ...CATALOG_POOL]) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
-    unique.push(item);
+function formatTaka(amount: number): string {
+  return `৳${new Intl.NumberFormat("en-IN").format(Math.max(0, Math.round(amount)))}`;
+}
+
+function formatSold(count: number): string {
+  if (count >= 1000) {
+    return `${(count / 1000).toFixed(count % 1000 === 0 ? 0 : 1)}k sold`;
   }
+  return `${count} sold`;
+}
 
-  return unique;
+function mapFeedItem(item: ApiFeedItem): CollectionProduct {
+  const hasDiscount =
+    item.originalPrice > 0 && item.price > 0 && item.originalPrice > item.price;
+  const discountPercent = hasDiscount
+    ? Math.round(((item.originalPrice - item.price) / item.originalPrice) * 100)
+    : 0;
+
+  return {
+    id: item.id,
+    seller: item.seller,
+    title: item.title,
+    image: item.images[0] ?? "",
+    images: item.images,
+    price: formatTaka(item.price),
+    originalPrice: hasDiscount ? formatTaka(item.originalPrice) : undefined,
+    discountLabel: discountPercent > 0 ? `-${discountPercent}%` : undefined,
+    priceNum: item.price,
+    originalPriceNum: item.originalPrice,
+    totalStock: item.totalStock,
+    soldCount: formatSold(item.soldCount ?? 0),
+    href: `/products/${item.slug}`,
+  };
 }
 
 export function ProductCollectionSection() {
   const [activeTab, setActiveTab] = useState<CollectionTabKey>("trending");
-  const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH_SIZE);
+  const [items, setItems] = useState<CollectionProduct[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState<number | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [isSwitchingTab, setIsSwitchingTab] = useState(false);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const source = useMemo(() => getFeedSource(activeTab), [activeTab]);
-  const items = source.slice(0, visibleCount);
-  const hasMore = visibleCount < source.length;
-  const pendingSkeletonCount = Math.min(
-    LOAD_MORE_BATCH_SIZE,
-    Math.max(0, source.length - visibleCount)
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+
+  const fetchBatch = useCallback(
+    async (tab: CollectionTabKey, page: number, reset: boolean) => {
+      if (reset) {
+        abortRef.current?.abort();
+        seenIdsRef.current = new Set();
+        inFlightRef.current = false;
+      } else if (inFlightRef.current) {
+        return;
+      }
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      inFlightRef.current = true;
+
+      if (reset) {
+        setIsInitialLoading(true);
+        setError(null);
+      } else {
+        setIsLoadingMore(true);
+      }
+
+      const limit = reset ? INITIAL_BATCH_SIZE : LOAD_MORE_BATCH_SIZE;
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/products/feed?tab=${tab}&page=${page}&limit=${limit}`,
+          { method: "GET", signal: controller.signal }
+        );
+        if (!response.ok) {
+          throw new Error("Could not load products.");
+        }
+        const data = (await response.json()) as ApiFeedResponse;
+        if (controller.signal.aborted) return;
+
+        const mapped: CollectionProduct[] = [];
+        for (const raw of data.items ?? []) {
+          if (seenIdsRef.current.has(raw.id)) continue;
+          seenIdsRef.current.add(raw.id);
+          mapped.push(mapFeedItem(raw));
+        }
+
+        if (reset) {
+          setItems(mapped);
+          setTotal(typeof data.total === "number" ? data.total : mapped.length);
+        } else {
+          setItems((prev) => [...prev, ...mapped]);
+        }
+        setNextPage(data.nextPage);
+        setHasMore(Boolean(data.hasMore && data.nextPage !== null));
+        setError(null);
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        setError("Unable to load products right now.");
+        if (reset) {
+          setItems([]);
+          setHasMore(false);
+          setNextPage(null);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          inFlightRef.current = false;
+          setIsInitialLoading(false);
+          setIsLoadingMore(false);
+        }
+      }
+    },
+    []
   );
 
-  const clearPendingTimer = () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+    seenIdsRef.current = new Set();
+    inFlightRef.current = true;
 
-  const handleTabChange = (nextTab: CollectionTabKey) => {
-    if (nextTab === activeTab) return;
-    clearPendingTimer();
-    setActiveTab(nextTab);
-    setVisibleCount(INITIAL_BATCH_SIZE);
-    setIsLoadingMore(false);
-    setIsSwitchingTab(true);
+    (async () => {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/products/feed?tab=${activeTab}&page=1&limit=${INITIAL_BATCH_SIZE}`,
+          { method: "GET", signal: controller.signal }
+        );
+        if (!response.ok) {
+          throw new Error("Could not load products.");
+        }
+        const data = (await response.json()) as ApiFeedResponse;
+        if (controller.signal.aborted) return;
 
-    timerRef.current = window.setTimeout(() => {
-      setIsSwitchingTab(false);
-      timerRef.current = null;
-    }, TAB_SWITCH_DELAY_MS);
-  };
+        const mapped: CollectionProduct[] = [];
+        for (const raw of data.items ?? []) {
+          if (seenIdsRef.current.has(raw.id)) continue;
+          seenIdsRef.current.add(raw.id);
+          mapped.push(mapFeedItem(raw));
+        }
+
+        setItems(mapped);
+        setTotal(typeof data.total === "number" ? data.total : mapped.length);
+        setNextPage(data.nextPage);
+        setHasMore(Boolean(data.hasMore && data.nextPage !== null));
+        setError(null);
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        setError("Unable to load products right now.");
+        setItems([]);
+        setHasMore(false);
+        setNextPage(null);
+      } finally {
+        if (!controller.signal.aborted) {
+          inFlightRef.current = false;
+          setIsInitialLoading(false);
+          setIsLoadingMore(false);
+        }
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeTab]);
 
   const loadMore = useCallback(() => {
-    if (!hasMore || isLoadingMore || isSwitchingTab) return;
-    setIsLoadingMore(true);
-
-    clearPendingTimer();
-    timerRef.current = window.setTimeout(() => {
-      setVisibleCount((prev) =>
-        Math.min(prev + LOAD_MORE_BATCH_SIZE, source.length)
-      );
-      setIsLoadingMore(false);
-      timerRef.current = null;
-    }, LOAD_DELAY_MS);
-  }, [hasMore, isLoadingMore, isSwitchingTab, source.length]);
+    if (!hasMore || nextPage === null || isInitialLoading || isLoadingMore) {
+      return;
+    }
+    void fetchBatch(activeTab, nextPage, false);
+  }, [activeTab, fetchBatch, hasMore, isInitialLoading, isLoadingMore, nextPage]);
 
   useEffect(() => {
-    if (!hasMore) return;
+    if (!hasMore || isInitialLoading || error) return;
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
 
@@ -102,16 +234,20 @@ export function ProductCollectionSection() {
           loadMore();
         }
       },
-      { rootMargin: "240px 0px" }
+      { rootMargin: "320px 0px" }
     );
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMore, loadMore]);
+  }, [error, hasMore, isInitialLoading, loadMore]);
 
-  useEffect(() => {
-    return () => clearPendingTimer();
-  }, []);
+  const handleTabChange = (nextTab: CollectionTabKey) => {
+    if (nextTab === activeTab) return;
+    setIsInitialLoading(true);
+    setIsLoadingMore(false);
+    setError(null);
+    setActiveTab(nextTab);
+  };
 
   return (
     <section id="collections">
@@ -148,40 +284,74 @@ export function ProductCollectionSection() {
             className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-primary transition-colors duration-150 ease-out hover:text-accent"
           >
             <span>View All</span>
-            <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            <ArrowRight
+              className="h-4 w-4"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
           </Link>
         </div>
 
-        <div
-          role="tabpanel"
-          aria-busy={isSwitchingTab || isLoadingMore}
-          className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-4"
-        >
-          {isSwitchingTab
-            ? Array.from({ length: INITIAL_BATCH_SIZE }).map((_, index) => (
-                <ProductCardSkeleton key={`switch-skeleton-${index}`} />
-              ))
-            : items.map((product, index) => (
-                <ProductCard
-                  key={`${activeTab}-${product.id}`}
-                  product={product}
-                  index={index}
-                />
-              ))}
+        {error && items.length === 0 ? (
+          <div className="mt-6 flex flex-col items-center gap-3 border border-border bg-surface px-6 py-12 text-center shadow-card">
+            <p className="text-[13px] text-on-surface-muted">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchBatch(activeTab, 1, true)}
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 bg-primary px-4 text-[12px] font-semibold text-on-primary hover:bg-primary-hover"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          </div>
+        ) : !isInitialLoading && items.length === 0 ? (
+          <div className="mt-6 flex flex-col items-center gap-2 border border-border bg-surface px-6 py-14 text-center shadow-card">
+            <Package
+              className="h-7 w-7 text-on-surface-muted"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <p className="text-[14px] font-medium text-primary">
+              No products available yet
+            </p>
+            <p className="text-[13px] text-on-surface-muted">
+              Approved seller products will appear here automatically.
+            </p>
+          </div>
+        ) : (
+          <div
+            role="tabpanel"
+            aria-busy={isInitialLoading || isLoadingMore}
+            className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-4"
+          >
+            {isInitialLoading
+              ? Array.from({ length: INITIAL_BATCH_SIZE }).map((_, index) => (
+                  <ProductCardSkeleton key={`init-skeleton-${index}`} />
+                ))
+              : items.map((product, index) => (
+                  <ProductCard
+                    key={`${activeTab}-${product.id}`}
+                    product={product}
+                    index={index}
+                  />
+                ))}
 
-          {isLoadingMore &&
-            !isSwitchingTab &&
-            Array.from({ length: pendingSkeletonCount }).map((_, index) => (
-              <ProductCardSkeleton key={`more-skeleton-${index}`} />
-            ))}
-        </div>
+            {isLoadingMore &&
+              !isInitialLoading &&
+              Array.from({ length: LOAD_MORE_BATCH_SIZE }).map((_, index) => (
+                <ProductCardSkeleton key={`more-skeleton-${index}`} />
+              ))}
+          </div>
+        )}
 
         {hasMore ? (
           <div ref={sentinelRef} aria-hidden="true" className="h-4 w-full" />
         ) : (
-          !isSwitchingTab && (
+          !isInitialLoading &&
+          items.length > 0 && (
             <p className="mt-6 text-center text-[13px] font-normal leading-[18px] text-on-surface-muted tabular-nums">
-              You&apos;ve seen all {source.length} products.
+              You&apos;ve seen all {total ?? items.length}{" "}
+              {(total ?? items.length) === 1 ? "product" : "products"}.
             </p>
           )
         )}

@@ -61,7 +61,12 @@ export function ProductReviews({
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
-        {reviews.map((review) => {
+        {reviews.length === 0 ? (
+          <p className="border border-dashed border-border bg-background px-4 py-8 text-center text-[13px] text-on-surface-muted md:col-span-2">
+            No customer reviews yet for this product.
+          </p>
+        ) : (
+          reviews.map((review) => {
           const isHelpful = helpfulIds.includes(review.id);
           const count = review.helpfulCount + (isHelpful ? 1 : 0);
 
@@ -129,7 +134,8 @@ export function ProductReviews({
               </div>
             </article>
           );
-        })}
+        })
+        )}
       </div>
     </section>
   );

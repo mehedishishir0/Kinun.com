@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { Role, StoreStatus, type Store } from "@prisma/client";
+import { ProductStatus, Role, StoreStatus, type Store } from "@prisma/client";
 import { generateUniqueStoreSlug } from "../common/utils/slug.util";
 import { MailService } from "../mail/mail.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -47,10 +47,13 @@ export interface PublicStore {
   tagline: string | null;
   logoUrl: string | null;
   coverUrl: string | null;
+  address: string | null;
   city: string | null;
+  phone: string | null;
   businessHours: string | null;
   rating: number;
   reviewCount: number;
+  productCount: number;
   verified: boolean;
   createdAt: Date;
 }
@@ -513,7 +516,16 @@ export class StoreService {
   }
 
   async getPublicStoreBySlug(slug: string): Promise<PublicStore> {
-    const store = await this.prisma.store.findUnique({ where: { slug } });
+    const store = await this.prisma.store.findUnique({
+      where: { slug },
+      include: {
+        _count: {
+          select: {
+            products: { where: { status: ProductStatus.ACTIVE } },
+          },
+        },
+      },
+    });
     if (!store || store.status !== StoreStatus.APPROVED || store.isPaused) {
       throw new NotFoundException("Store not found.");
     }
@@ -525,10 +537,13 @@ export class StoreService {
       tagline: store.tagline,
       logoUrl: store.logoUrl,
       coverUrl: store.coverUrl,
+      address: store.address,
       city: store.city,
+      phone: store.phone,
       businessHours: store.businessHours,
       rating: store.rating,
       reviewCount: store.reviewCount,
+      productCount: store._count.products,
       verified: store.status === StoreStatus.APPROVED,
       createdAt: store.createdAt,
     };

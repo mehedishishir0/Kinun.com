@@ -76,6 +76,11 @@ export interface CollectionProduct {
   image: string;
   images: string[];
   price: string;
+  originalPrice?: string;
+  discountLabel?: string;
+  priceNum?: number;
+  originalPriceNum?: number;
+  totalStock?: number;
   soldCount: string;
   href: string;
 }
@@ -127,6 +132,8 @@ export interface ProductReview {
 
 export interface SellerInfo {
   name: string;
+  slug?: string;
+  logoUrl?: string | null;
   initials: string;
   rating: string;
   productCount: number;
@@ -135,10 +142,20 @@ export interface SellerInfo {
   verified: boolean;
 }
 
+export interface ProductVariantCombination {
+  id: string;
+  attrs: Record<string, string>;
+  price: number;
+  salePrice: number | null;
+  stock: number;
+  sku: string;
+}
+
 export interface ProductDetail {
   slug: string;
   title: string;
   shortTitle: string;
+  brand?: string;
   category: string;
   categoryHref: string;
   price: string;
@@ -153,7 +170,10 @@ export interface ProductDetail {
   videoUrl: string;
   videoPoster: string;
   variants: ProductVariantGroup[];
+  variantCombinations?: ProductVariantCombination[];
+  activeFlashPrice?: number | null;
   description: string;
+  descriptionHtml?: string;
   highlights: string[];
   specifications: ProductSpecRow[];
   ratingBreakdown: { stars: number; percentage: number }[];

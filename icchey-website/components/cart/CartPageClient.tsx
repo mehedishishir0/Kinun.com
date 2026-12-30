@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -11,6 +18,7 @@ import {
   Heart,
   Lock,
   Minus,
+  Package,
   Plus,
   ShieldCheck,
   ShoppingCart,
@@ -19,15 +27,34 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContext";
 import {
   formatTaka,
   useCart,
   type CartItem,
 } from "@/components/cart/CartContext";
-import { PRODUCTS_CATALOG } from "@/data/products";
-import type { ProductDetail } from "@/types/marketplace";
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
+  "http://localhost:4000/api/v1";
 
 type DeliveryZone = "dhaka" | "outside";
+
+interface ApiRecommendedProduct {
+  id: string;
+  slug: string;
+  title: string;
+  seller: string;
+  categoryName: string;
+  categorySlug: string;
+  images: string[];
+  price: number;
+  originalPrice: number;
+  rating: number;
+  reviewCount: number;
+  soldCount: number;
+  totalStock: number;
+}
 
 interface PromoRule {
   code: string;
@@ -71,10 +98,21 @@ interface ToastState {
   message: string;
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "ST";
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
 export function CartPageClient() {
+  const { user, isLoading: isAuthLoading } = useAuth();
   const {
     items,
-    totalCount,
+    isCartLoading,
+    cartError,
     addItem,
     updateQuantity,
     removeItem,
@@ -90,9 +128,8 @@ export function CartPageClient() {
   const [appliedPromo, setAppliedPromo] = useState<PromoRule | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [recentlyAddedSlug, setRecentlyAddedSlug] = useState<string | null>(
-    null
-  );
+  const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
+  const [recommended, setRecommended] = useState<ApiRecommendedProduct[]>([]);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback(
@@ -124,6 +161,27 @@ export function CartPageClient() {
         window.clearTimeout(toastTimerRef.current);
       }
     };
+  }, []);
+
+  // Load real recommended products from API
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}/products/feed?tab=trending&page=1&limit=4`,
+          { method: "GET", signal: controller.signal }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { items?: ApiRecommendedProduct[] };
+        if (!controller.signal.aborted) {
+          setRecommended(data.items ?? []);
+        }
+      } catch {
+        // ignore recommendation load errors
+      }
+    })();
+    return () => controller.abort();
   }, []);
 
   const groupedBySeller = useMemo(() => {
@@ -203,9 +261,8 @@ export function CartPageClient() {
 
   const recommendedProducts = useMemo(() => {
     const slugsInCart = new Set(items.map((item) => item.slug));
-    const filtered = PRODUCTS_CATALOG.filter((p) => !slugsInCart.has(p.slug));
-    return (filtered.length >= 4 ? filtered : PRODUCTS_CATALOG).slice(0, 4);
-  }, [items]);
+    return recommended.filter((p) => !slugsInCart.has(p.slug)).slice(0, 4);
+  }, [items, recommended]);
 
   const handlePromoSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -231,25 +288,63 @@ export function CartPageClient() {
     showToast("success", `Promo code ${rule.code} applied — ${rule.label}.`);
   };
 
-  const handleQuickAdd = (product: ProductDetail) => {
-    const defaultVariants = Object.fromEntries(
-      product.variants.map((group) => [
-        group.name,
-        group.options[0]?.displayLabel ?? group.options[0]?.label ?? "",
-      ])
-    );
-    addItem({
-      product,
-      variants: defaultVariants,
-      quantity: 1,
-    });
-    setRecentlyAddedSlug(product.slug);
-    showToast("success", `${product.shortTitle} added to your cart.`);
-    window.setTimeout(() => {
-      setRecentlyAddedSlug((current) =>
-        current === product.slug ? null : current
+  const handleQuickAdd = async (prod: ApiRecommendedProduct) => {
+    if (prod.totalStock <= 0) return;
+    try {
+      const ok = await addItem({
+        product: {
+          slug: prod.slug,
+          title: prod.title,
+          shortTitle: prod.title,
+          category: prod.categoryName,
+          categoryHref: `/products?category=${encodeURIComponent(prod.categorySlug)}`,
+          price: formatTaka(prod.price),
+          originalPrice: formatTaka(
+            prod.originalPrice > 0 ? prod.originalPrice : prod.price
+          ),
+          savings: "",
+          discountBadge: "",
+          rating: Number(prod.rating || 0).toFixed(1),
+          reviewCount: prod.reviewCount,
+          soldCount: `${prod.soldCount} sold`,
+          stockCount: prod.totalStock,
+          images: prod.images.map((src) => ({ src, alt: prod.title })),
+          videoUrl: "",
+          videoPoster: "",
+          variants: [],
+          description: "",
+          highlights: [],
+          specifications: [],
+          ratingBreakdown: [],
+          reviews: [],
+          seller: {
+            name: prod.seller,
+            initials: getInitials(prod.seller),
+            rating: "0.0",
+            productCount: 1,
+            responseRate: "98%",
+            replyTime: "within 1 hr",
+            verified: true,
+          },
+        },
+        productId: prod.id,
+        variants: {},
+        quantity: 1,
+      });
+      if (!ok) return;
+      setRecentlyAddedId(prod.id);
+      showToast("success", `${prod.title} added to your cart.`);
+      window.setTimeout(() => {
+        setRecentlyAddedId((current) =>
+          current === prod.id ? null : current
+        );
+      }, 1600);
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Could not add item."
       );
-    }, 1600);
+    }
   };
 
   const handleProceedToCheckout = () => {
@@ -284,11 +379,9 @@ export function CartPageClient() {
 
       {/* Page Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.02em] text-primary sm:text-[28px] sm:leading-9">
-            Shopping Cart
-          </h1>
-        </div>
+        <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.02em] text-primary sm:text-[28px] sm:leading-9">
+          Shopping Cart
+        </h1>
 
         <Link
           href="/"
@@ -299,8 +392,50 @@ export function CartPageClient() {
         </Link>
       </div>
 
-      {/* Cart Content or Empty State */}
-      {items.length === 0 ? (
+      {cartError && (
+        <div className="border border-error/25 bg-error-container px-4 py-3 text-[13px] font-medium text-error-text">
+          {cartError}
+        </div>
+      )}
+
+      {/* Auth Loading or Cart Loading */}
+      {isAuthLoading || (user && isCartLoading) ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="h-64 animate-pulse border border-border bg-surface-subtle" />
+          <div className="h-80 animate-pulse border border-border bg-surface-subtle" />
+        </div>
+      ) : !user ? (
+        /* Sign In Required State */
+        <section className="flex flex-col items-center justify-center gap-4 border border-border bg-surface px-6 py-14 text-center shadow-card">
+          <span className="flex h-16 w-16 items-center justify-center bg-surface-subtle text-primary">
+            <Lock className="h-7 w-7" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="flex max-w-[440px] flex-col gap-1.5">
+            <h2 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-primary">
+              Sign in to view your cart
+            </h2>
+            <p className="text-[14px] leading-5 text-on-surface-muted">
+              Please sign in to your account to add products and keep your
+              shopping cart synced across devices.
+            </p>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/login?next=/cart"
+              className="inline-flex h-11 items-center justify-center gap-2 bg-primary px-6 text-[14px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+            >
+              <span>Sign In</span>
+            </Link>
+            <Link
+              href="/register"
+              className="inline-flex h-11 items-center justify-center border border-border-strong bg-surface px-6 text-[14px] font-medium text-primary transition-colors hover:border-primary"
+            >
+              <span>Create Account</span>
+            </Link>
+          </div>
+        </section>
+      ) : items.length === 0 ? (
+        /* Empty Cart State */
         <section className="flex flex-col items-center justify-center gap-4 border border-border bg-surface px-6 py-14 text-center shadow-card">
           <span className="flex h-16 w-16 items-center justify-center bg-surface-subtle text-primary">
             <ShoppingCart
@@ -319,11 +454,11 @@ export function CartPageClient() {
             </p>
           </div>
           <Link
-            href="/"
+            href="/products"
             className="mt-1 inline-flex h-11 items-center justify-center gap-2 bg-primary px-6 text-[14px] font-semibold text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Continue Shopping</span>
+            <span>Browse Products</span>
           </Link>
         </section>
       ) : (
@@ -336,7 +471,9 @@ export function CartPageClient() {
                 <input
                   type="checkbox"
                   checked={allSelected}
-                  onChange={(event) => toggleSelectAll(event.target.checked)}
+                  onChange={(event) =>
+                    void toggleSelectAll(event.target.checked)
+                  }
                   className="h-4 w-4 cursor-pointer border-border-strong accent-primary"
                 />
                 <span>
@@ -352,7 +489,7 @@ export function CartPageClient() {
                 disabled={selectedItems.length === 0}
                 onClick={() => {
                   const count = selectedItems.length;
-                  removeSelected();
+                  void removeSelected();
                   showToast(
                     "success",
                     `Removed ${count} selected ${
@@ -360,7 +497,7 @@ export function CartPageClient() {
                     }.`
                   );
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-on-surface-muted transition-colors duration-150 ease-out hover:text-error disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-on-surface-muted"
+                className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-on-surface-muted transition-colors duration-150 ease-out hover:text-error disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>Remove Selected</span>
@@ -385,7 +522,7 @@ export function CartPageClient() {
                         type="checkbox"
                         checked={allSellerSelected}
                         onChange={(event) =>
-                          toggleSelectSeller(
+                          void toggleSelectSeller(
                             group.sellerName,
                             event.target.checked
                           )
@@ -413,7 +550,7 @@ export function CartPageClient() {
                     </div>
 
                     <Link
-                      href="/#popular-brands"
+                      href="/products"
                       className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-on-surface-muted transition-colors duration-150 ease-out hover:text-primary"
                     >
                       <Store
@@ -425,10 +562,12 @@ export function CartPageClient() {
                     </Link>
                   </div>
 
-                  {/* Minimal Items List */}
+                  {/* Items List */}
                   <ul className="divide-y divide-border">
                     {group.items.map((item) => {
                       const lineTotal = item.unitPrice * item.quantity;
+                      const variantEntries = Object.entries(item.variants ?? {});
+                      const hasDiscount = item.originalPrice > item.unitPrice;
 
                       return (
                         <li key={item.id} className="p-4 sm:p-5">
@@ -437,7 +576,7 @@ export function CartPageClient() {
                             <input
                               type="checkbox"
                               checked={item.selected}
-                              onChange={() => toggleSelect(item.id)}
+                              onChange={() => void toggleSelect(item.id)}
                               aria-label={`Select ${item.title}`}
                               className="h-4 w-4 shrink-0 cursor-pointer border-border-strong accent-primary"
                             />
@@ -445,20 +584,28 @@ export function CartPageClient() {
                             {/* Product Thumbnail */}
                             <Link
                               href={`/products/${item.slug}`}
-                              className="relative h-[76px] w-[76px] shrink-0 overflow-hidden border border-border bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-[88px] sm:w-[88px]"
+                              className="relative flex h-[76px] w-[76px] shrink-0 items-center justify-center overflow-hidden border border-border bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-[88px] sm:w-[88px]"
                             >
-                              <Image
-                                src={item.image}
-                                alt={item.shortTitle}
-                                fill
-                                sizes="(max-width: 639px) 76px, 88px"
-                                className="object-cover transition-transform duration-200 ease-enter hover:scale-[1.03]"
-                              />
+                              {item.image ? (
+                                <Image
+                                  src={item.image}
+                                  alt={item.shortTitle}
+                                  fill
+                                  sizes="(max-width: 639px) 76px, 88px"
+                                  className="object-cover transition-transform duration-200 ease-enter hover:scale-[1.03]"
+                                />
+                              ) : (
+                                <Package
+                                  className="h-6 w-6 text-on-surface-muted"
+                                  strokeWidth={1.5}
+                                  aria-hidden="true"
+                                />
+                              )}
                             </Link>
 
-                            {/* Details + Minimal Actions */}
+                            {/* Details + Actions */}
                             <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                              <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+                              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                                 <Link
                                   href={`/products/${item.slug}`}
                                   className="text-[15px] font-semibold leading-5 text-on-surface transition-colors duration-150 ease-out hover:text-primary"
@@ -466,18 +613,49 @@ export function CartPageClient() {
                                   {item.title}
                                 </Link>
 
+                                {(variantEntries.length > 0 ||
+                                  item.isFlashDeal) && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {variantEntries.map(([key, val]) => (
+                                      <span
+                                        key={key}
+                                        className="border border-border bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-on-surface-muted"
+                                      >
+                                        {key}:{" "}
+                                        <strong className="font-semibold text-primary">
+                                          {val}
+                                        </strong>
+                                      </span>
+                                    ))}
+                                    {item.isFlashDeal && (
+                                      <span className="bg-accent-container px-2 py-0.5 text-[11px] font-semibold text-on-accent-container">
+                                        Flash Deal
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
                                 {/* Mobile Price */}
-                                <span className="text-[16px] font-semibold leading-5 text-primary tabular-nums sm:hidden">
-                                  {formatTaka(lineTotal)}
-                                </span>
+                                <div className="flex items-baseline gap-2 tabular-nums sm:hidden">
+                                  <span className="text-[16px] font-semibold leading-5 text-primary">
+                                    {formatTaka(lineTotal)}
+                                  </span>
+                                  {hasDiscount && (
+                                    <span className="text-[12px] text-on-surface-muted line-through">
+                                      {formatTaka(
+                                        item.originalPrice * item.quantity
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
 
                                 {/* Qty + Actions */}
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
                                   <div className="inline-flex h-[34px] items-center border border-border bg-surface">
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        updateQuantity(
+                                        void updateQuantity(
                                           item.id,
                                           item.quantity - 1
                                         )
@@ -497,7 +675,7 @@ export function CartPageClient() {
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        updateQuantity(
+                                        void updateQuantity(
                                           item.id,
                                           item.quantity + 1
                                         )
@@ -519,7 +697,7 @@ export function CartPageClient() {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        saveForLater(item.id);
+                                        void saveForLater(item.id);
                                         showToast(
                                           "success",
                                           `${item.shortTitle} moved to your Wishlist.`
@@ -549,7 +727,7 @@ export function CartPageClient() {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        removeItem(item.id);
+                                        void removeItem(item.id);
                                         showToast(
                                           "success",
                                           `${item.shortTitle} removed from your cart.`
@@ -573,6 +751,13 @@ export function CartPageClient() {
                                 <span className="text-[17px] font-semibold leading-6 text-primary">
                                   {formatTaka(lineTotal)}
                                 </span>
+                                {hasDiscount && (
+                                  <span className="text-[12px] text-on-surface-muted line-through">
+                                    {formatTaka(
+                                      item.originalPrice * item.quantity
+                                    )}
+                                  </span>
+                                )}
                                 {item.quantity > 1 && (
                                   <span className="text-[12px] text-on-surface-muted">
                                     {formatTaka(item.unitPrice)} each
@@ -590,7 +775,7 @@ export function CartPageClient() {
             })}
           </div>
 
-          {/* Right Column: Minimal Sticky Order Summary */}
+          {/* Right Column: Order Summary */}
           <aside aria-label="Order summary">
             <div className="flex flex-col gap-4 border border-border bg-surface p-5 shadow-card sm:p-6 lg:sticky lg:top-[96px]">
               <h2 className="text-[18px] font-semibold leading-6 tracking-[-0.01em] text-primary">
@@ -665,11 +850,11 @@ export function CartPageClient() {
                       if (promoError) setPromoError(null);
                     }}
                     placeholder="Enter promo code"
-                    className="h-10 min-w-0 flex-1 border border-border bg-surface-subtle px-3 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="h-10 min-w-0 flex-1 border border-border bg-surface-subtle px-3 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="h-10 shrink-0 cursor-pointer bg-primary px-4 text-[13px] font-semibold text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="h-10 shrink-0 cursor-pointer bg-primary px-4 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
                   >
                     Apply
                   </button>
@@ -758,15 +943,15 @@ export function CartPageClient() {
                   type="button"
                   onClick={handleProceedToCheckout}
                   disabled={selectedItems.length === 0}
-                  className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 bg-primary px-4 text-[14px] font-semibold text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 bg-primary px-4 text-[14px] font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   <span>Proceed to Checkout</span>
                 </button>
 
                 <Link
-                  href="/"
-                  className="inline-flex h-10 w-full items-center justify-center border border-border bg-surface px-4 text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  href="/products"
+                  className="inline-flex h-10 w-full items-center justify-center border border-border bg-surface px-4 text-[13px] font-medium text-primary transition-colors hover:border-primary"
                 >
                   Continue Shopping
                 </Link>
@@ -776,77 +961,101 @@ export function CartPageClient() {
         </div>
       )}
 
-      {/* Recommended Products */}
-      <section className="flex flex-col gap-4 pt-2">
-        <h2 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-primary sm:text-[22px]">
-          You May Also Like
-        </h2>
+      {/* Recommended Products (Real API) */}
+      {recommendedProducts.length > 0 && (
+        <section className="flex flex-col gap-4 pt-2">
+          <h2 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-primary sm:text-[22px]">
+            You May Also Like
+          </h2>
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-4">
-          {recommendedProducts.map((product) => {
-            const isJustAdded = recentlyAddedSlug === product.slug;
-            return (
-              <article
-                key={product.slug}
-                className="group flex flex-col overflow-hidden border border-border bg-surface p-3 shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover"
-              >
-                <Link
-                  href={`/products/${product.slug}`}
-                  className="relative aspect-square w-full overflow-hidden bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-4">
+            {recommendedProducts.map((product) => {
+              const isJustAdded = recentlyAddedId === product.id;
+              const hasDiscount =
+                product.originalPrice > product.price && product.price > 0;
+              return (
+                <article
+                  key={product.id}
+                  className="group flex flex-col overflow-hidden border border-border bg-surface p-3 shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover"
                 >
-                  <Image
-                    src={product.images[0].src}
-                    alt={product.shortTitle}
-                    fill
-                    sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 25vw"
-                    className="object-cover transition-transform duration-200 ease-enter group-hover:scale-[1.03]"
-                  />
-                </Link>
-
-                <span className="mt-2.5 text-[11px] font-semibold leading-[14px] tracking-[0.25px] text-on-surface-muted">
-                  {product.seller.name}
-                </span>
-                <h3 className="mt-0.5 text-[14px] font-medium leading-5 text-on-surface">
                   <Link
                     href={`/products/${product.slug}`}
-                    className="hover:text-primary"
+                    className="relative flex aspect-square w-full items-center justify-center overflow-hidden bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    {product.shortTitle}
-                  </Link>
-                </h3>
-
-                <div className="mt-auto flex flex-col gap-2.5 pt-2">
-                  <span className="text-[16px] font-semibold leading-6 text-primary tabular-nums">
-                    {product.price}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAdd(product)}
-                    className={`inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 px-3 text-[13px] font-semibold transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                      isJustAdded
-                        ? "bg-success-container text-success-text"
-                        : "bg-primary-container text-primary hover:bg-primary hover:text-on-primary"
-                    }`}
-                  >
-                    {isJustAdded ? (
-                      <>
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                        <span>Added to Cart</span>
-                      </>
+                    {product.images[0] ? (
+                      <Image
+                        src={product.images[0]}
+                        alt={product.title}
+                        fill
+                        sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 25vw"
+                        className="object-cover transition-transform duration-200 ease-enter group-hover:scale-[1.03]"
+                      />
                     ) : (
-                      <>
-                        <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Add to Cart</span>
-                      </>
+                      <Package
+                        className="h-8 w-8 text-on-surface-muted"
+                        strokeWidth={1.5}
+                      />
                     )}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
+                  </Link>
+
+                  <span className="mt-2.5 text-[11px] font-semibold leading-[14px] tracking-[0.25px] text-on-surface-muted">
+                    {product.seller}
+                  </span>
+                  <h3 className="mt-0.5 line-clamp-2 text-[14px] font-medium leading-5 text-on-surface">
+                    <Link
+                      href={`/products/${product.slug}`}
+                      className="hover:text-primary"
+                    >
+                      {product.title}
+                    </Link>
+                  </h3>
+
+                  <div className="mt-auto flex flex-col gap-2.5 pt-2">
+                    <div className="flex items-baseline gap-2 tabular-nums">
+                      <span className="text-[16px] font-semibold leading-6 text-primary">
+                        {formatTaka(product.price)}
+                      </span>
+                      {hasDiscount && (
+                        <span className="text-[12px] text-on-surface-muted line-through">
+                          {formatTaka(product.originalPrice)}
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={product.totalStock <= 0}
+                      onClick={() => void handleQuickAdd(product)}
+                      className={`inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 px-3 text-[13px] font-semibold transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 ${
+                        isJustAdded
+                          ? "bg-success-container text-success-text"
+                          : "bg-primary-container text-primary hover:bg-primary hover:text-on-primary"
+                      }`}
+                    >
+                      {product.totalStock <= 0 ? (
+                        <span>Out of Stock</span>
+                      ) : isJustAdded ? (
+                        <>
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                          <span>Added to Cart</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingCart
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          <span>Add to Cart</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Floating Toast Notification */}
       {toast && (

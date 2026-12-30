@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { Package } from "lucide-react";
 
 interface ProductImageCyclerProps {
   images: string[];
@@ -47,6 +48,14 @@ export function ProductImageCycler({
       }
     };
   }, [hasMultiple, isPaused, images.length, intervalMs, staggerIndex]);
+
+  if (images.length === 0) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-surface-subtle text-on-surface-muted">
+        <Package className="h-8 w-8" strokeWidth={1.5} aria-hidden="true" />
+      </div>
+    );
+  }
 
   return (
     <div
