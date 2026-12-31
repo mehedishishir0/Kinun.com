@@ -10,13 +10,16 @@ import {
 } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BadgeCheck,
   Check,
   ChevronRight,
   Heart,
+  Loader2,
   Lock,
+  MapPin,
   Minus,
   Package,
   Plus,
@@ -33,12 +36,27 @@ import {
   useCart,
   type CartItem,
 } from "@/components/cart/CartContext";
+import { apiRequest } from "@/lib/api";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
   "http://localhost:4000/api/v1";
 
 type DeliveryZone = "dhaka" | "outside";
+
+interface SavedCartAddress {
+  id: string;
+  label: string;
+  recipient: string;
+  phone: string;
+  district: string;
+  upazila: string;
+  street: string;
+  isDefault: boolean;
+  deliveryZone: DeliveryZone;
+  deliveryFee: number;
+  deliveryEta: string;
+}
 
 interface ApiRecommendedProduct {
   id: string;
@@ -56,38 +74,14 @@ interface ApiRecommendedProduct {
   totalStock: number;
 }
 
-interface PromoRule {
+interface AppliedPromo {
+  valid: boolean;
   code: string;
-  label: string;
-  discountType: "percent" | "fixed" | "freeship";
-  value: number;
-  maxDiscount?: number;
-  minSubtotal?: number;
+  discountType: "PERCENT" | "FIXED" | "FREESHIP";
+  discountAmount: number;
+  freeShipping: boolean;
+  eligibleProductIds: string[];
 }
-
-const PROMO_CODES: Record<string, PromoRule> = {
-  ICCHEY10: {
-    code: "ICCHEY10",
-    label: "10% off (up to ৳5,000)",
-    discountType: "percent",
-    value: 10,
-    maxDiscount: 5000,
-    minSubtotal: 2000,
-  },
-  SAVE500: {
-    code: "SAVE500",
-    label: "৳500 instant discount",
-    discountType: "fixed",
-    value: 500,
-    minSubtotal: 3000,
-  },
-  FREESHIP: {
-    code: "FREESHIP",
-    label: "Free delivery nationwide",
-    discountType: "freeship",
-    value: 0,
-  },
-};
 
 const SHIPPING_FEE_DHAKA = 70;
 const SHIPPING_FEE_OUTSIDE = 150;
@@ -108,6 +102,7 @@ function getInitials(name: string): string {
 }
 
 export function CartPageClient() {
+  const router = useRouter();
   const { user, isLoading: isAuthLoading } = useAuth();
   const {
     items,
@@ -123,10 +118,13 @@ export function CartPageClient() {
     saveForLater,
   } = useCart();
 
-  const [deliveryZone, setDeliveryZone] = useState<DeliveryZone>("dhaka");
+  const [addresses, setAddresses] = useState<SavedCartAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>("");
+  const [fallbackZone, setFallbackZone] = useState<DeliveryZone>("dhaka");
   const [promoInput, setPromoInput] = useState("");
-  const [appliedPromo, setAppliedPromo] = useState<PromoRule | null>(null);
+  const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
+  const [isCheckingPromo, setIsCheckingPromo] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
   const [recommended, setRecommended] = useState<ApiRecommendedProduct[]>([]);
@@ -162,6 +160,30 @@ export function CartPageClient() {
       }
     };
   }, []);
+
+  // Load customer saved addresses for auto delivery charge calculation
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiRequest<{ addresses: SavedCartAddress[] }>(
+          "/account/addresses",
+          { method: "GET" }
+        );
+        if (!active) return;
+        const list = res.addresses ?? [];
+        setAddresses(list);
+        const def = list.find((a) => a.isDefault) ?? list[0] ?? null;
+        if (def) setSelectedAddressId(def.id);
+      } catch {
+        // leave empty if unavailable
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   // Load real recommended products from API
   useEffect(() => {
@@ -222,6 +244,19 @@ export function CartPageClient() {
 
   const allSelected = items.length > 0 && selectedItems.length === items.length;
 
+  const selectedAddress = useMemo(
+    () =>
+      addresses.find((a) => a.id === selectedAddressId) ??
+      addresses.find((a) => a.isDefault) ??
+      addresses[0] ??
+      null,
+    [addresses, selectedAddressId]
+  );
+
+  const deliveryZone: DeliveryZone = selectedAddress
+    ? selectedAddress.deliveryZone
+    : fallbackZone;
+
   const subtotal = useMemo(
     () =>
       selectedItems.reduce(
@@ -231,28 +266,14 @@ export function CartPageClient() {
     [selectedItems]
   );
 
-  const couponDiscount = useMemo(() => {
-    if (!appliedPromo || subtotal === 0) return 0;
-    if (appliedPromo.minSubtotal && subtotal < appliedPromo.minSubtotal) {
-      return 0;
-    }
-    if (appliedPromo.discountType === "percent") {
-      const raw = (subtotal * appliedPromo.value) / 100;
-      return appliedPromo.maxDiscount
-        ? Math.min(raw, appliedPromo.maxDiscount)
-        : raw;
-    }
-    if (appliedPromo.discountType === "fixed") {
-      return Math.min(appliedPromo.value, subtotal);
-    }
-    return 0;
-  }, [appliedPromo, subtotal]);
+  const couponDiscount =
+    appliedPromo && subtotal > 0 ? appliedPromo.discountAmount : 0;
 
   const baseShippingFee =
     deliveryZone === "dhaka" ? SHIPPING_FEE_DHAKA : SHIPPING_FEE_OUTSIDE;
 
   const hasFreeShippingPromo =
-    selectedItems.length > 0 && appliedPromo?.discountType === "freeship";
+    selectedItems.length > 0 && Boolean(appliedPromo?.freeShipping);
 
   const shippingFee =
     selectedItems.length === 0 ? 0 : hasFreeShippingPromo ? 0 : baseShippingFee;
@@ -264,7 +285,7 @@ export function CartPageClient() {
     return recommended.filter((p) => !slugsInCart.has(p.slug)).slice(0, 4);
   }, [items, recommended]);
 
-  const handlePromoSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handlePromoSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const normalized = promoInput.trim().toUpperCase();
     setPromoError(null);
@@ -272,20 +293,43 @@ export function CartPageClient() {
       setPromoError("Enter a promo code to apply.");
       return;
     }
-    const rule = PROMO_CODES[normalized];
-    if (!rule) {
-      setPromoError(`"${normalized}" is not a valid promo code.`);
+    if (selectedItems.length === 0) {
+      setPromoError("Select at least one item before applying a promo code.");
       return;
     }
-    if (rule.minSubtotal && subtotal < rule.minSubtotal) {
+    setIsCheckingPromo(true);
+    try {
+      const res = await apiRequest<{
+        promo: AppliedPromo | null;
+        promoError: string | null;
+      }>("/checkout/preview", {
+        method: "POST",
+        body: JSON.stringify({
+          addressId: selectedAddress?.id || undefined,
+          fallbackZone,
+          promoCode: normalized,
+        }),
+      });
+      if (res.promo?.valid) {
+        setAppliedPromo(res.promo);
+        setPromoInput(res.promo.code);
+        showToast(
+          "success",
+          res.promo.freeShipping
+            ? `Promo ${res.promo.code} applied — Free Delivery!`
+            : `Promo ${res.promo.code} applied — saved ${formatTaka(res.promo.discountAmount)}.`
+        );
+      } else {
+        setAppliedPromo(null);
+        setPromoError(res.promoError || "Promo code is not valid for these items.");
+      }
+    } catch (err) {
       setPromoError(
-        `Add ${formatTaka(rule.minSubtotal - subtotal)} more in selected items to use ${rule.code}.`
+        err instanceof Error ? err.message : "Could not validate promo code."
       );
-      return;
+    } finally {
+      setIsCheckingPromo(false);
     }
-    setAppliedPromo(rule);
-    setPromoInput(rule.code);
-    showToast("success", `Promo code ${rule.code} applied — ${rule.label}.`);
   };
 
   const handleQuickAdd = async (prod: ApiRecommendedProduct) => {
@@ -352,12 +396,11 @@ export function CartPageClient() {
       showToast("error", "Please select at least one item to proceed.");
       return;
     }
-    showToast(
-      "accent",
-      `Ready for checkout: ${selectedQuantity} ${
-        selectedQuantity === 1 ? "item" : "items"
-      } totaling ${formatTaka(totalPayable)}.`
-    );
+    const params = new URLSearchParams();
+    if (selectedAddress?.id) params.set("addressId", selectedAddress.id);
+    if (appliedPromo?.code) params.set("promo", appliedPromo.code);
+    const qs = params.toString();
+    router.push(qs ? `/checkout?${qs}` : "/checkout");
   };
 
   return (
@@ -782,54 +825,109 @@ export function CartPageClient() {
                 Order Summary
               </h2>
 
-              {/* Delivery Zone */}
+              {/* Delivery Address Selector (auto-calculates Dhaka vs Outside fee) */}
               <div className="flex flex-col gap-2">
-                <span className="text-[13px] font-medium text-primary">
-                  Delivery Area
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDeliveryZone("dhaka")}
-                    aria-pressed={deliveryZone === "dhaka"}
-                    className={`flex cursor-pointer flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                      deliveryZone === "dhaka"
-                        ? "border-2 border-primary bg-surface text-primary"
-                        : "border border-border bg-surface text-on-surface hover:border-primary"
-                    }`}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-primary">
+                    <MapPin className="h-3.5 w-3.5 text-accent" />
+                    <span>Delivery Address</span>
+                  </span>
+                  <Link
+                    href="/account/addresses"
+                    className="text-[12px] font-semibold text-primary underline underline-offset-4 hover:text-accent"
                   >
-                    <span className="text-[12px] font-semibold leading-4">
-                      Inside Dhaka
-                    </span>
-                    <span className="text-[12px] text-on-surface-muted tabular-nums">
-                      {hasFreeShippingPromo
-                        ? "Free"
-                        : formatTaka(SHIPPING_FEE_DHAKA)}{" "}
-                      &middot; 1-2 days
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setDeliveryZone("outside")}
-                    aria-pressed={deliveryZone === "outside"}
-                    className={`flex cursor-pointer flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                      deliveryZone === "outside"
-                        ? "border-2 border-primary bg-surface text-primary"
-                        : "border border-border bg-surface text-on-surface hover:border-primary"
-                    }`}
-                  >
-                    <span className="text-[12px] font-semibold leading-4">
-                      Outside Dhaka
-                    </span>
-                    <span className="text-[12px] text-on-surface-muted tabular-nums">
-                      {hasFreeShippingPromo
-                        ? "Free"
-                        : formatTaka(SHIPPING_FEE_OUTSIDE)}{" "}
-                      &middot; 3-5 days
-                    </span>
-                  </button>
+                    {addresses.length > 0 ? "Manage" : "Add Address"}
+                  </Link>
                 </div>
+
+                {addresses.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <select
+                      aria-label="Select delivery address"
+                      value={selectedAddress?.id ?? ""}
+                      onChange={(e) => setSelectedAddressId(e.target.value)}
+                      className="h-10 w-full cursor-pointer border border-border-strong bg-surface-subtle px-3 text-[13px] text-primary focus:border-primary focus:outline-none"
+                    >
+                      {addresses.map((addr) => (
+                        <option key={addr.id} value={addr.id}>
+                          {addr.label} — {addr.upazila}, {addr.district} (৳
+                          {addr.deliveryFee})
+                        </option>
+                      ))}
+                    </select>
+                    {selectedAddress && (
+                      <div className="border border-border bg-background px-3 py-2 text-[12px] leading-4 text-on-surface-muted">
+                        <p className="font-semibold text-primary">
+                          {selectedAddress.recipient} · {selectedAddress.phone}
+                        </p>
+                        <p className="mt-0.5 line-clamp-2">
+                          {selectedAddress.street}, {selectedAddress.upazila},{" "}
+                          {selectedAddress.district}
+                        </p>
+                        <p className="mt-1 font-medium text-primary tabular-nums">
+                          {selectedAddress.deliveryZone === "dhaka"
+                            ? "Inside Dhaka"
+                            : "Outside Dhaka"}{" "}
+                          ·{" "}
+                          {hasFreeShippingPromo
+                            ? "Free"
+                            : formatTaka(selectedAddress.deliveryFee)}{" "}
+                          ({selectedAddress.deliveryEta})
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setFallbackZone("dhaka")}
+                        aria-pressed={fallbackZone === "dhaka"}
+                        className={`flex cursor-pointer flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors ${
+                          fallbackZone === "dhaka"
+                            ? "border-2 border-primary bg-surface text-primary"
+                            : "border border-border bg-surface text-on-surface hover:border-primary"
+                        }`}
+                      >
+                        <span className="text-[12px] font-semibold leading-4">
+                          Inside Dhaka
+                        </span>
+                        <span className="text-[12px] text-on-surface-muted tabular-nums">
+                          {hasFreeShippingPromo
+                            ? "Free"
+                            : formatTaka(SHIPPING_FEE_DHAKA)}{" "}
+                          &middot; 1-2 days
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setFallbackZone("outside")}
+                        aria-pressed={fallbackZone === "outside"}
+                        className={`flex cursor-pointer flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors ${
+                          fallbackZone === "outside"
+                            ? "border-2 border-primary bg-surface text-primary"
+                            : "border border-border bg-surface text-on-surface hover:border-primary"
+                        }`}
+                      >
+                        <span className="text-[12px] font-semibold leading-4">
+                          Outside Dhaka
+                        </span>
+                        <span className="text-[12px] text-on-surface-muted tabular-nums">
+                          {hasFreeShippingPromo
+                            ? "Free"
+                            : formatTaka(SHIPPING_FEE_OUTSIDE)}{" "}
+                          &middot; 3-5 days
+                        </span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-on-surface-muted">
+                      Save your district &amp; upazila address for automatic
+                      delivery calculation.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Promo Code */}
@@ -840,7 +938,10 @@ export function CartPageClient() {
                 >
                   Promo Code
                 </label>
-                <form onSubmit={handlePromoSubmit} className="flex gap-2">
+                <form
+                  onSubmit={(e) => void handlePromoSubmit(e)}
+                  className="flex gap-2"
+                >
                   <input
                     id="cart-promo-input"
                     type="text"
@@ -854,9 +955,13 @@ export function CartPageClient() {
                   />
                   <button
                     type="submit"
-                    className="h-10 shrink-0 cursor-pointer bg-primary px-4 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+                    disabled={isCheckingPromo}
+                    className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 bg-primary px-4 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-60"
                   >
-                    Apply
+                    {isCheckingPromo && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>Apply</span>
                   </button>
                 </form>
 

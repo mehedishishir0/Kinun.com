@@ -166,6 +166,18 @@ export class ProductsController {
     });
   }
 
+  @Get("products/search/suggestions")
+  @Header("Cache-Control", "no-store")
+  async getSearchSuggestions(
+    @Query("q") q?: string,
+    @Query("limit") limit?: string
+  ) {
+    return this.productsService.getSearchSuggestions(
+      q ?? "",
+      limit ? Number(limit) : 6
+    );
+  }
+
   @Get("products/:slug")
   async getPublicBySlug(@Param("slug") slug: string) {
     const product = await this.productsService.getPublicProductBySlug(slug);

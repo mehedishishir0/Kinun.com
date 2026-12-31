@@ -1,22 +1,127 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Check, ChevronDown, Search, Star, Trash2, X } from "lucide-react";
-import { INITIAL_ADMIN_REVIEWS } from "@/data/reviews";
-import type { AdminReview } from "@/types/admin";
+import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
+import {
+  BadgeCheck,
+  Check,
+  ChevronDown,
+  Eye,
+  Loader2,
+  Mail,
+  Package,
+  Phone,
+  Search,
+  Star,
+  Store,
+  Trash2,
+  X,
+} from "lucide-react";
+import { ApiError, apiRequest } from "@/lib/api";
+import { formatTaka } from "@/lib/format";
+
+interface AdminReviewRow {
+  id: string;
+  rating: number;
+  comment: string;
+  images: string[];
+  helpfulCount: number;
+  sellerReply: string | null;
+  createdAt: string;
+  orderNumber: string;
+  orderDate: string;
+  customer: {
+    id: string;
+    name: string;
+    initials: string;
+    email: string;
+    phone: string | null;
+    avatarUrl: string | null;
+    isVerified: boolean;
+  };
+  seller: {
+    id: string;
+    name: string;
+    slug: string;
+    logoUrl: string | null;
+    rating: number;
+    reviewCount: number;
+  };
+  product: {
+    id: string;
+    title: string;
+    slug: string;
+    brand: string | null;
+    image: string;
+    rating: number;
+    reviewCount: number;
+    purchasedPrice: number;
+    purchasedQty: number;
+    variants: Record<string, string>;
+  };
+}
 
 const RATING_TABS = ["All", "5", "4", "3", "2", "1"] as const;
 type RatingTab = (typeof RATING_TABS)[number];
 
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function AdminReviewsClient() {
-  const [reviews, setReviews] = useState<AdminReview[]>(INITIAL_ADMIN_REVIEWS);
+  const [reviews, setReviews] = useState<AdminReviewRow[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [ratingFilter, setRatingFilter] = useState<RatingTab>("All");
   const [sellerFilter, setSellerFilter] = useState("All");
   const [query, setQuery] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
+  const [selectedReview, setSelectedReview] = useState<AdminReviewRow | null>(
+    null
+  );
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const notify = (tone: "success" | "error", message: string) => {
+    setToast({ tone, message });
+    window.setTimeout(() => setToast(null), 3000);
+  };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiRequest<{ reviews: AdminReviewRow[] }>(
+          "/admin/reviews",
+          { method: "GET" }
+        );
+        if (!active) return;
+        setReviews(res.reviews ?? []);
+      } catch (err) {
+        if (!active) return;
+        notify(
+          "error",
+          err instanceof ApiError ? err.message : "Could not load reviews."
+        );
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const sellers = useMemo(() => {
-    const unique = Array.from(new Set(reviews.map((r) => r.sellerName)));
+    const unique = Array.from(new Set(reviews.map((r) => r.seller.name)));
     return unique.sort((a, b) => a.localeCompare(b));
   }, [reviews]);
 
@@ -26,22 +131,33 @@ export function AdminReviewsClient() {
       if (ratingFilter !== "All" && review.rating !== Number(ratingFilter)) {
         return false;
       }
-      if (sellerFilter !== "All" && review.sellerName !== sellerFilter) {
+      if (sellerFilter !== "All" && review.seller.name !== sellerFilter) {
         return false;
       }
       if (needle) {
         const hay =
-          `${review.productTitle} ${review.sellerName} ${review.customerName} ${review.comment}`.toLowerCase();
+          `${review.product.title} ${review.seller.name} ${review.customer.name} ${review.customer.email} ${review.orderNumber} ${review.comment}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
     });
   }, [reviews, ratingFilter, sellerFilter, query]);
 
-  const deleteReview = (id: string) => {
-    setReviews((prev) => prev.filter((r) => r.id !== id));
-    setToast("Review deleted.");
-    window.setTimeout(() => setToast(null), 2600);
+  const handleDelete = async (id: string) => {
+    setBusyId(id);
+    try {
+      await apiRequest(`/admin/reviews/${id}`, { method: "DELETE" });
+      setReviews((prev) => prev.filter((r) => r.id !== id));
+      if (selectedReview?.id === id) setSelectedReview(null);
+      notify("success", "Review deleted and ratings updated.");
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not delete review."
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -79,7 +195,9 @@ export function AdminReviewsClient() {
                     <span>{tab}</span>
                     <Star
                       className={`h-3 w-3 ${
-                        isActive ? "fill-on-primary text-on-primary" : "fill-accent text-accent"
+                        isActive
+                          ? "fill-on-primary text-on-primary"
+                          : "fill-accent text-accent"
                       }`}
                       strokeWidth={1.5}
                       aria-hidden="true"
@@ -122,55 +240,288 @@ export function AdminReviewsClient() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search product, customer..."
-              className="h-full min-w-0 flex-1 bg-transparent px-2 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:outline-none"
+              placeholder="Search product, client..."
+              className="h-full min-w-0 flex-1 bg-transparent px-2 text-[13px] text-on-surface focus:outline-none"
             />
           </div>
         </div>
       </div>
 
       {/* Reviews List */}
-      {filteredReviews.length === 0 ? (
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 border border-border bg-surface py-16 text-[13px] text-on-surface-muted shadow-card">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>Loading all reviews...</span>
+        </div>
+      ) : filteredReviews.length === 0 ? (
         <section className="flex flex-col items-center justify-center gap-2 border border-border bg-surface py-16 text-center shadow-card">
           <Star className="h-6 w-6 text-on-surface-muted" strokeWidth={1.75} />
-          <p className="text-[14px] text-on-surface-muted">No reviews found.</p>
+          <p className="text-[14px] text-on-surface-muted">
+            No reviews found.
+          </p>
         </section>
       ) : (
-        <div className="flex flex-col gap-3">
-          {filteredReviews.map((review) => (
-            <article
-              key={review.id}
-              className="flex flex-col gap-3.5 border border-border bg-surface p-5 shadow-card"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">
-                    {review.initials}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-semibold text-primary">
-                      {review.customerName}
-                    </p>
-                    <p className="text-[12px] text-on-surface-muted tabular-nums">
-                      {review.productTitle} &middot;{" "}
-                      <span className="font-medium text-on-surface">
-                        {review.sellerName}
-                      </span>{" "}
-                      &middot; {review.date}
-                    </p>
+        <section className="w-full overflow-hidden border border-border bg-surface shadow-card">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left text-[13px]">
+              <thead className="border-b border-border bg-surface-subtle/60 text-[12px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+                <tr>
+                  <th className="px-5 py-3.5">Customer</th>
+                  <th className="px-5 py-3.5">Product &amp; Store</th>
+                  <th className="px-5 py-3.5">Rating</th>
+                  <th className="px-5 py-3.5">Review</th>
+                  <th className="px-5 py-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredReviews.map((review) => (
+                  <tr
+                    key={review.id}
+                    className="transition-colors hover:bg-surface-subtle/40"
+                  >
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden bg-primary text-[11px] font-semibold text-on-primary">
+                          {review.customer.avatarUrl ? (
+                            <Image
+                              src={review.customer.avatarUrl}
+                              alt={review.customer.name}
+                              fill
+                              unoptimized
+                              sizes="36px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            review.customer.initials
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-primary">
+                            {review.customer.name}
+                          </p>
+                          <p className="truncate text-[12px] text-on-surface-muted">
+                            {review.orderNumber}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden border border-border bg-surface-subtle">
+                          {review.product.image ? (
+                            <Image
+                              src={review.product.image}
+                              alt={review.product.title}
+                              fill
+                              unoptimized
+                              sizes="40px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            <Package className="h-4 w-4 text-on-surface-muted" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="max-w-[220px] truncate font-medium text-primary">
+                            {review.product.title}
+                          </p>
+                          <p className="truncate text-[12px] text-on-surface-muted">
+                            {review.seller.name}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-3.5">
+                      <div className="inline-flex items-center gap-1 font-semibold text-primary tabular-nums">
+                        <Star className="h-3.5 w-3.5 fill-accent text-accent" />
+                        <span>{review.rating}.0</span>
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-3.5">
+                      <p className="max-w-[280px] truncate text-on-surface">
+                        {review.comment}
+                      </p>
+                      {review.images.length > 0 && (
+                        <span className="mt-1 inline-block text-[11px] font-medium text-on-surface-muted tabular-nums">
+                          {review.images.length}{" "}
+                          {review.images.length === 1 ? "photo" : "photos"}
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReview(review)}
+                          aria-label="View review details"
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary hover:bg-primary hover:text-on-primary"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === review.id}
+                          onClick={() => void handleDelete(review.id)}
+                          aria-label="Delete review"
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-error/40 hover:bg-error-container hover:text-error-text disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Full Review Details Modal (Client Profile + Product Info + Review + Photos) */}
+      {selectedReview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-primary/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review details"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-[740px] flex-col overflow-hidden border border-border border-t-2 border-t-primary bg-surface shadow-card-hover">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+              <div>
+                <h2 className="text-[18px] font-semibold text-primary">
+                  Review Details
+                </h2>
+                <p className="text-[12px] text-on-surface-muted tabular-nums">
+                  Order {selectedReview.orderNumber} &middot; Reviewed{" "}
+                  {formatDateTime(selectedReview.createdAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedReview(null)}
+                aria-label="Close modal"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border text-on-surface-muted hover:border-primary hover:text-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-6 text-[13px]">
+              {/* Customer Profile + Product Info */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {/* Customer Card */}
+                <div className="border border-border bg-background p-4">
+                  <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+                    Customer Profile
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden bg-primary text-[14px] font-semibold text-on-primary">
+                      {selectedReview.customer.avatarUrl ? (
+                        <Image
+                          src={selectedReview.customer.avatarUrl}
+                          alt={selectedReview.customer.name}
+                          fill
+                          unoptimized
+                          sizes="48px"
+                          className="object-cover"
+                        />
+                      ) : (
+                        selectedReview.customer.initials
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate font-semibold text-primary">
+                          {selectedReview.customer.name}
+                        </p>
+                        {selectedReview.customer.isVerified && (
+                          <BadgeCheck className="h-4 w-4 shrink-0 text-success" />
+                        )}
+                      </div>
+                      <p className="mt-0.5 inline-flex items-center gap-1 truncate text-[12px] text-on-surface-muted">
+                        <Mail className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          {selectedReview.customer.email}
+                        </span>
+                      </p>
+                      {selectedReview.customer.phone && (
+                        <p className="inline-flex items-center gap-1 text-[12px] text-on-surface-muted tabular-nums">
+                          <Phone className="h-3 w-3 shrink-0" />
+                          <span>{selectedReview.customer.phone}</span>
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <div
-                    className="flex items-center gap-0.5"
-                    aria-label={`${review.rating} out of 5 stars`}
-                  >
+                {/* Product Card */}
+                <div className="border border-border bg-background p-4">
+                  <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+                    Product &amp; Store Info
+                  </p>
+                  <div className="flex items-start gap-3">
+                    <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden border border-border bg-surface-subtle">
+                      {selectedReview.product.image ? (
+                        <Image
+                          src={selectedReview.product.image}
+                          alt={selectedReview.product.title}
+                          fill
+                          unoptimized
+                          sizes="56px"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <Package className="h-5 w-5 text-on-surface-muted" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold leading-5 text-primary">
+                        {selectedReview.product.title}
+                      </p>
+                      <p className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-on-surface-muted">
+                        <Store className="h-3 w-3 shrink-0" />
+                        <span>{selectedReview.seller.name}</span>
+                      </p>
+                      <p className="mt-1 text-[12px] text-on-surface tabular-nums">
+                        Paid: {formatTaka(selectedReview.product.purchasedPrice)}{" "}
+                        &times; {selectedReview.product.purchasedQty} &middot;
+                        Avg ★ {selectedReview.product.rating} (
+                        {selectedReview.product.reviewCount})
+                      </p>
+                      {Object.keys(selectedReview.product.variants).length >
+                        0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {Object.entries(selectedReview.product.variants).map(
+                            ([k, v]) => (
+                              <span
+                                key={k}
+                                className="border border-border bg-surface px-1.5 py-0.5 text-[10px] text-on-surface-muted"
+                              >
+                                {k}: <strong className="text-primary">{v}</strong>
+                              </span>
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Review Body */}
+              <div className="flex flex-col gap-3 border border-border p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <Star
                         key={star}
                         className={`h-4 w-4 ${
-                          star <= review.rating
+                          star <= selectedReview.rating
                             ? "fill-accent text-accent"
                             : "text-border-strong"
                         }`}
@@ -178,24 +529,105 @@ export function AdminReviewsClient() {
                       />
                     ))}
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => deleteReview(review.id)}
-                    aria-label={`Delete review by ${review.customerName}`}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 border border-border bg-surface px-2.5 text-[12px] font-medium text-on-surface-muted transition-colors hover:border-error/40 hover:bg-error-container hover:text-error-text"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Delete</span>
-                  </button>
+                  <span className="text-[12px] text-on-surface-muted tabular-nums">
+                    Helpful: {selectedReview.helpfulCount}
+                  </span>
                 </div>
-              </div>
 
-              <p className="text-[14px] leading-6 text-on-surface">
-                {review.comment}
-              </p>
-            </article>
-          ))}
+                <p className="text-[14px] leading-6 text-on-surface">
+                  {selectedReview.comment}
+                </p>
+
+                {selectedReview.images.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {selectedReview.images.map((url, idx) => (
+                      <button
+                        key={`${url}-${idx}`}
+                        type="button"
+                        onClick={() => setLightboxUrl(url)}
+                        className="relative h-20 w-20 cursor-pointer overflow-hidden border border-border bg-surface-subtle hover:opacity-90"
+                      >
+                        <Image
+                          src={url}
+                          alt={`Review photo ${idx + 1}`}
+                          fill
+                          unoptimized
+                          sizes="80px"
+                          className="object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {selectedReview.sellerReply && (
+                  <div className="mt-1 border-l-2 border-primary bg-surface-subtle/60 px-4 py-3 text-[13px]">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-primary">
+                      Seller Reply
+                    </p>
+                    <p className="mt-1 leading-5 text-on-surface">
+                      {selectedReview.sellerReply}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-between gap-3 border-t border-border bg-surface-subtle/50 px-6 py-4">
+              <button
+                type="button"
+                disabled={busyId === selectedReview.id}
+                onClick={() => void handleDelete(selectedReview.id)}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 border border-error/40 bg-surface px-4 text-[12px] font-semibold text-error-text hover:bg-error-container disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete Review</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedReview(null)}
+                className="h-9 cursor-pointer border border-border-strong bg-surface px-4 text-[12px] font-medium text-primary hover:border-primary"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-primary/80 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[88vh] w-full max-w-2xl border border-border bg-surface p-2"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="Close"
+              className="absolute right-3 top-3 z-10 flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="relative aspect-square w-full bg-surface-subtle sm:aspect-[4/3]">
+              <Image
+                src={lightboxUrl}
+                alt="Full review photo"
+                fill
+                unoptimized
+                sizes="672px"
+                className="object-contain"
+              />
+            </div>
+          </div>
         </div>
       )}
 
@@ -203,19 +635,22 @@ export function AdminReviewsClient() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-3 border border-success/20 bg-success-container px-4 py-3 text-[13px] font-medium text-success-text shadow-card-hover sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-sm"
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-3 border px-4 py-3 text-[13px] font-medium shadow-card-hover sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-sm ${
+            toast.tone === "success"
+              ? "border-success/20 bg-success-container text-success-text"
+              : "border-error/20 bg-error-container text-error-text"
+          }`}
         >
           <span className="inline-flex items-center gap-2">
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{toast}</span>
+            <Check className="h-4 w-4 shrink-0" />
+            <span>{toast.message}</span>
           </span>
           <button
             type="button"
             onClick={() => setToast(null)}
-            aria-label="Dismiss"
             className="cursor-pointer opacity-70 hover:opacity-100"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-4 w-4" />
           </button>
         </div>
       )}

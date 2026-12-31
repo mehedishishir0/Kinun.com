@@ -1,90 +1,160 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Calendar,
   CreditCard,
   Eye,
+  Loader2,
   MessageSquare,
   Phone,
   Search,
   X,
 } from "lucide-react";
-import { INITIAL_SELLER_SUBSCRIPTIONS } from "@/data/seller-subscriptions";
+import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
-import type {
-  AdminSellerSubscription,
-  SellerSubscriptionStatus,
-} from "@/types/admin";
 
-const STATUS_TABS: ("All" | SellerSubscriptionStatus)[] = [
+type SubDisplayStatus =
+  | "Active"
+  | "Expiring Soon"
+  | "Expired"
+  | "Refunded"
+  | "Pending"
+  | "Failed";
+
+interface SubscriberRow {
+  id: string;
+  sellerId: string;
+  sellerName: string;
+  ownerName: string;
+  initials: string;
+  phone: string;
+  planName: string;
+  dailyAds: number;
+  dailyRate: number;
+  durationDays: number;
+  totalPaid: number;
+  paymentMethod: string;
+  invoiceNumber: string;
+  bkashPaymentId: string | null;
+  bkashTrxId: string | null;
+  refundTrxId: string | null;
+  refundedAmount: number | null;
+  refundReason: string | null;
+  refundedAt: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  daysRemaining: number;
+  adsUsedToday: number;
+  status: SubDisplayStatus;
+  rawStatus: string;
+  createdAt: string;
+}
+
+const STATUS_TABS: ("All" | SubDisplayStatus)[] = [
   "All",
   "Active",
   "Expiring Soon",
   "Expired",
+  "Refunded",
 ];
 
-const STATUS_BADGE: Record<SellerSubscriptionStatus, string> = {
+const STATUS_BADGE: Record<SubDisplayStatus, string> = {
   Active: "bg-success-container text-success-text",
   "Expiring Soon": "bg-accent-container text-on-accent-container",
   Expired: "bg-error-container text-error-text",
+  Refunded: "bg-surface-subtle text-on-surface-muted border border-border",
+  Pending: "bg-primary-container text-primary",
+  Failed: "bg-error-container text-error-text",
 };
 
-const BAR_COLOR: Record<SellerSubscriptionStatus, string> = {
+const BAR_COLOR: Record<SubDisplayStatus, string> = {
   Active: "bg-success",
   "Expiring Soon": "bg-accent",
   Expired: "bg-error",
+  Refunded: "bg-border-strong",
+  Pending: "bg-primary",
+  Failed: "bg-error",
 };
 
-function getRemainingLabel(sub: AdminSellerSubscription): string {
-  if (sub.daysRemaining <= 0) return "Expired";
-  return `${sub.daysRemaining} ${sub.daysRemaining === 1 ? "day" : "days"} left`;
+function formatDate(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
-function getRemainingPercent(sub: AdminSellerSubscription): number {
+function getRemainingPercent(sub: SubscriberRow): number {
   if (sub.durationDays <= 0 || sub.daysRemaining <= 0) return 0;
   return Math.min(100, Math.round((sub.daysRemaining / sub.durationDays) * 100));
 }
 
 export function AdminSubscribersClient() {
-  const [activeTab, setActiveTab] = useState<"All" | SellerSubscriptionStatus>(
-    "All"
-  );
+  const [subscribers, setSubscribers] = useState<SubscriberRow[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"All" | SubDisplayStatus>("All");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<AdminSellerSubscription | null>(
-    null
-  );
+  const [selected, setSelected] = useState<SubscriberRow | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiRequest<{ subscribers: SubscriberRow[] }>(
+          "/admin/subscribers",
+          { method: "GET" }
+        );
+        if (!active) return;
+        setSubscribers(res.subscribers ?? []);
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof ApiError ? err.message : "Could not load subscribers."
+        );
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const summary = useMemo(() => {
-    const totalRevenue = INITIAL_SELLER_SUBSCRIPTIONS.reduce(
-      (sum, item) => sum + item.totalPaid,
-      0
-    );
-    const activeCount = INITIAL_SELLER_SUBSCRIPTIONS.filter(
+    const netRevenue = subscribers.reduce((sum, item) => {
+      if (item.rawStatus === "ACTIVE" || item.rawStatus === "EXPIRED") {
+        return sum + item.totalPaid;
+      }
+      return sum;
+    }, 0);
+    const activeCount = subscribers.filter(
       (item) => item.status === "Active"
     ).length;
-    const expiringCount = INITIAL_SELLER_SUBSCRIPTIONS.filter(
+    const refundedCount = subscribers.filter(
+      (item) => item.status === "Refunded"
+    ).length;
+    const expiringCount = subscribers.filter(
       (item) => item.status === "Expiring Soon"
     ).length;
-    const expiredCount = INITIAL_SELLER_SUBSCRIPTIONS.filter(
-      (item) => item.status === "Expired"
-    ).length;
-    return { totalRevenue, activeCount, expiringCount, expiredCount };
-  }, []);
+    return { netRevenue, activeCount, expiringCount, refundedCount };
+  }, [subscribers]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return INITIAL_SELLER_SUBSCRIPTIONS.filter((item) => {
+    return subscribers.filter((item) => {
       if (activeTab !== "All" && item.status !== activeTab) return false;
       if (needle) {
         const hay =
-          `${item.sellerName} ${item.ownerName} ${item.planName} ${item.phone}`.toLowerCase();
+          `${item.sellerName} ${item.ownerName} ${item.planName} ${item.phone} ${item.bkashTrxId ?? ""} ${item.refundTrxId ?? ""}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
     });
-  }, [activeTab, query]);
+  }, [subscribers, activeTab, query]);
 
   return (
     <div className="flex w-full flex-col gap-5">
@@ -94,18 +164,24 @@ export function AdminSubscribersClient() {
           Subscribers
         </h1>
         <span className="border border-border bg-surface-subtle px-2.5 py-0.5 text-[12px] font-semibold text-on-surface-muted tabular-nums">
-          {INITIAL_SELLER_SUBSCRIPTIONS.length}
+          {subscribers.length}
         </span>
       </div>
+
+      {error && (
+        <div className="border border-error/25 bg-error-container px-4 py-2.5 text-[13px] font-medium text-error-text">
+          {error}
+        </div>
+      )}
 
       {/* Unified KPI Strip */}
       <div className="grid grid-cols-2 divide-y divide-border border border-border bg-surface shadow-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
         <div className="px-5 py-4 tabular-nums">
           <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-            Total Revenue
+            Net Revenue
           </p>
           <p className="mt-1 text-[22px] font-semibold tracking-[-0.02em] text-primary">
-            {formatTaka(summary.totalRevenue)}
+            {formatTaka(summary.netRevenue)}
           </p>
         </div>
 
@@ -129,10 +205,10 @@ export function AdminSubscribersClient() {
 
         <div className="px-5 py-4 tabular-nums">
           <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-            Expired
+            Refunded
           </p>
           <p className="mt-1 text-[22px] font-semibold tracking-[-0.02em] text-error-text">
-            {summary.expiredCount}
+            {summary.refundedCount}
           </p>
         </div>
       </div>
@@ -169,7 +245,7 @@ export function AdminSubscribersClient() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search seller, plan..."
+            placeholder="Search seller, TrxID..."
             className="h-full min-w-0 flex-1 bg-transparent px-2 text-[13px] text-on-surface placeholder:text-on-surface-muted focus:outline-none"
           />
         </div>
@@ -185,13 +261,25 @@ export function AdminSubscribersClient() {
                 <th className="px-5 py-3.5">Plan</th>
                 <th className="px-5 py-3.5">Period</th>
                 <th className="px-5 py-3.5">Remaining</th>
-                <th className="px-5 py-3.5">Paid</th>
+                <th className="px-5 py-3.5">Payment</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 text-right">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border tabular-nums">
-              {filtered.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-14 text-center text-[13px] text-on-surface-muted"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading subscribers...
+                    </span>
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
@@ -239,14 +327,19 @@ export function AdminSubscribersClient() {
                           {sub.durationDays} Days
                         </p>
                         <p className="text-[12px] text-on-surface-muted">
-                          {sub.startDate} &ndash; {sub.endDate}
+                          {formatDate(sub.startDate)} &ndash;{" "}
+                          {formatDate(sub.endDate)}
                         </p>
                       </td>
 
                       <td className="px-5 py-3.5">
                         <div className="flex w-[124px] flex-col gap-1.5">
                           <span className="text-[12px] font-semibold text-primary">
-                            {getRemainingLabel(sub)}
+                            {sub.status === "Refunded"
+                              ? "Refunded"
+                              : sub.daysRemaining <= 0
+                                ? "0 days left"
+                                : `${sub.daysRemaining} ${sub.daysRemaining === 1 ? "day" : "days"} left`}
                           </span>
                           <div className="h-1.5 w-full bg-surface-subtle">
                             <div
@@ -262,7 +355,9 @@ export function AdminSubscribersClient() {
                           {formatTaka(sub.totalPaid)}
                         </p>
                         <p className="text-[12px] text-on-surface-muted">
-                          {sub.paymentMethod}
+                          {sub.bkashTrxId
+                            ? `bKash · ${sub.bkashTrxId}`
+                            : sub.paymentMethod}
                         </p>
                       </td>
 
@@ -281,7 +376,11 @@ export function AdminSubscribersClient() {
                           aria-label={`View ${sub.sellerName} subscription`}
                           className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary transition-colors hover:border-primary hover:bg-primary hover:text-on-primary"
                         >
-                          <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          <Eye
+                            className="h-4 w-4"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
                         </button>
                       </td>
                     </tr>
@@ -302,7 +401,6 @@ export function AdminSubscribersClient() {
           aria-label={`${selected.sellerName} subscription details`}
         >
           <div className="flex max-h-[90vh] w-full max-w-[600px] flex-col overflow-hidden border border-border border-t-2 border-t-primary bg-surface shadow-card-hover">
-            {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
               <div className="flex min-w-0 items-center gap-3.5">
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-primary text-[15px] font-semibold text-on-primary">
@@ -335,13 +433,11 @@ export function AdminSubscribersClient() {
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
-              {/* Hairline KPI Strip */}
+            <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
               <div className="grid grid-cols-2 divide-y divide-border border border-border bg-background sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                 <div className="px-4 py-3.5 tabular-nums">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                    Total Paid
+                    Amount
                   </p>
                   <p className="mt-1 text-[17px] font-semibold text-primary">
                     {formatTaka(selected.totalPaid)}
@@ -361,15 +457,7 @@ export function AdminSubscribersClient() {
                   <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
                     Remaining
                   </p>
-                  <p
-                    className={`mt-1 text-[17px] font-semibold ${
-                      selected.daysRemaining <= 0
-                        ? "text-error-text"
-                        : selected.daysRemaining <= 3
-                          ? "text-on-accent-container"
-                          : "text-success-text"
-                    }`}
-                  >
+                  <p className="mt-1 text-[17px] font-semibold text-primary">
                     {selected.daysRemaining}d
                   </p>
                 </div>
@@ -384,12 +472,11 @@ export function AdminSubscribersClient() {
                 </div>
               </div>
 
-              {/* Detail Grid */}
               <dl className="grid grid-cols-1 gap-x-6 gap-y-4 text-[13px] sm:grid-cols-2">
                 <div className="flex flex-col gap-0.5">
                   <dt className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
                     <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Phone</span>
+                    <span>Phone / Wallet</span>
                   </dt>
                   <dd className="font-medium text-primary tabular-nums">
                     {selected.phone}
@@ -399,10 +486,10 @@ export function AdminSubscribersClient() {
                 <div className="flex flex-col gap-0.5">
                   <dt className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
                     <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Payment Method</span>
+                    <span>bKash TrxID</span>
                   </dt>
-                  <dd className="font-medium text-primary">
-                    {selected.paymentMethod}
+                  <dd className="font-medium text-primary tabular-nums">
+                    {selected.bkashTrxId || "—"}
                   </dd>
                 </div>
 
@@ -412,7 +499,7 @@ export function AdminSubscribersClient() {
                     <span>Start Date</span>
                   </dt>
                   <dd className="font-medium text-primary tabular-nums">
-                    {selected.startDate}
+                    {formatDate(selected.startDate)}
                   </dd>
                 </div>
 
@@ -422,34 +509,50 @@ export function AdminSubscribersClient() {
                     <span>Expiry Date</span>
                   </dt>
                   <dd className="font-medium text-primary tabular-nums">
-                    {selected.endDate}
+                    {formatDate(selected.endDate)}
                   </dd>
                 </div>
 
                 <div className="flex flex-col gap-0.5">
                   <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                    Daily Rate
+                    Invoice
                   </dt>
                   <dd className="font-medium text-primary tabular-nums">
-                    {formatTaka(selected.dailyRate)} / day
+                    {selected.invoiceNumber}
                   </dd>
                 </div>
 
                 <div className="flex flex-col gap-0.5">
                   <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                    Total Ad Quota
+                    Payment ID
                   </dt>
-                  <dd className="font-medium text-primary tabular-nums">
-                    {selected.dailyAds * selected.durationDays} Ads
+                  <dd className="truncate font-medium text-primary tabular-nums">
+                    {selected.bkashPaymentId || "—"}
                   </dd>
                 </div>
               </dl>
+
+              {selected.refundTrxId && (
+                <div className="border border-accent/40 bg-accent-container p-4 text-[13px] text-on-accent-container">
+                  <p className="font-semibold">
+                    Auto-Refunded via bKash:{" "}
+                    {formatTaka(selected.refundedAmount ?? selected.totalPaid)}
+                  </p>
+                  <p className="mt-1 tabular-nums">
+                    Refund TrxID: <strong>{selected.refundTrxId}</strong>
+                  </p>
+                  {selected.refundReason && (
+                    <p className="mt-1 text-[12px]">
+                      Reason: {selected.refundReason}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Footer */}
             <div className="flex items-center justify-between gap-3 border-t border-border bg-surface-subtle/50 px-6 py-4">
               <Link
-                href={`/messages?seller=${selected.sellerId}`}
+                href={`/messages?subscriptionId=${selected.id}`}
                 onClick={() => setSelected(null)}
                 className="inline-flex h-9 items-center gap-1.5 bg-primary px-4 text-[12px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
               >

@@ -30,6 +30,7 @@ export const ALLOWED_UPLOAD_FOLDERS = [
   "banners",
   "hero-ads",
   "avatars",
+  "reviews",
 ] as const;
 
 export type UploadFolder = (typeof ALLOWED_UPLOAD_FOLDERS)[number];

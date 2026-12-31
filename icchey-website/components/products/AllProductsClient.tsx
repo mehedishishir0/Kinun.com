@@ -369,6 +369,7 @@ export function AllProductsClient() {
   const inFlightRef = useRef(false);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
+  const lastPushedUrlRef = useRef<string | null>(null);
 
   // Load real categories from backend once
   useEffect(() => {
@@ -420,8 +421,27 @@ export function AllProductsClient() {
     const nextUrl = params.toString()
       ? `${pathname}?${params.toString()}`
       : pathname;
+    lastPushedUrlRef.current = nextUrl;
     router.replace(nextUrl, { scroll: false });
   }, [categoryKey, debouncedQuery, sortBy, pathname, router]);
+
+  // Sync external URL changes (e.g. searching from Navbar while already on /products)
+  useEffect(() => {
+    const currentUrl = searchParams.toString()
+      ? `${pathname}?${searchParams.toString()}`
+      : pathname;
+    if (currentUrl === lastPushedUrlRef.current) return;
+    lastPushedUrlRef.current = currentUrl;
+    const nextQ = searchParams.get("q") ?? "";
+    const nextCats = parseCategoryParam(searchParams.get("category"));
+    const timer = window.setTimeout(() => {
+      setIsInitialLoading(true);
+      setQuery(nextQ);
+      setDebouncedQuery(nextQ);
+      setSelectedSlugs(nextCats);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [searchParams, pathname]);
 
   // Build shared query string for feed API
   const buildFeedUrl = useCallback(

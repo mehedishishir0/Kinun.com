@@ -1,17 +1,18 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Check,
   ChevronDown,
   Crown,
+  Loader2,
   Pencil,
   Plus,
   Trash2,
   Users,
   X,
 } from "lucide-react";
-import { INITIAL_SUBSCRIPTION_PLANS } from "@/data/subscriptions";
+import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
 import type {
   AdminSubscriptionPlan,
@@ -25,9 +26,9 @@ const TONE_BADGE: Record<SubscriptionTierTone, string> = {
 };
 
 export function AdminSubscriptionsClient() {
-  const [plans, setPlans] = useState<AdminSubscriptionPlan[]>(
-    INITIAL_SUBSCRIPTION_PLANS
-  );
+  const [plans, setPlans] = useState<AdminSubscriptionPlan[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -44,8 +45,33 @@ export function AdminSubscriptionsClient() {
 
   const notify = (tone: "success" | "error", message: string) => {
     setToast({ tone, message });
-    window.setTimeout(() => setToast(null), 2600);
+    window.setTimeout(() => setToast(null), 3000);
   };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiRequest<{ plans: AdminSubscriptionPlan[] }>(
+          "/admin/subscription-plans",
+          { method: "GET" }
+        );
+        if (!active) return;
+        setPlans(res.plans ?? []);
+      } catch (err) {
+        if (!active) return;
+        notify(
+          "error",
+          err instanceof ApiError ? err.message : "Could not load plans."
+        );
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const resetForm = () => {
     setEditingId(null);
@@ -77,7 +103,7 @@ export function AdminSubscriptionsClient() {
     setIsFormOpen(true);
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleanName = name.trim();
     const cleanTier = tierLabel.trim() || "Standard";
@@ -105,58 +131,80 @@ export function AdminSubscriptionsClient() {
       return;
     }
 
-    if (editingId) {
-      setPlans((prev) =>
-        prev.map((plan) =>
-          plan.id === editingId
-            ? {
-                ...plan,
-                name: cleanName,
-                tierLabel: cleanTier,
-                tierTone,
-                dailyAds: adsNum,
-                dailyRate: rateNum,
-                features,
-              }
-            : plan
-        )
-      );
-      notify("success", `${cleanName} updated.`);
-    } else {
-      const next: AdminSubscriptionPlan = {
-        id: `plan-${Date.now()}`,
+    setIsSaving(true);
+    try {
+      const payload = {
         name: cleanName,
         tierLabel: cleanTier,
         tierTone,
         dailyAds: adsNum,
         dailyRate: rateNum,
         features,
-        activeSubscribers: 0,
-        active: true,
       };
-      setPlans((prev) => [...prev, next]);
-      notify("success", `${cleanName} added for sellers.`);
-    }
-
-    resetForm();
-    setIsFormOpen(false);
-  };
-
-  const toggleActive = (id: string) => {
-    setPlans((prev) =>
-      prev.map((plan) =>
-        plan.id === id ? { ...plan, active: !plan.active } : plan
-      )
-    );
-  };
-
-  const deletePlan = (plan: AdminSubscriptionPlan) => {
-    setPlans((prev) => prev.filter((item) => item.id !== plan.id));
-    if (editingId === plan.id) {
+      if (editingId) {
+        const res = await apiRequest<{ plan: AdminSubscriptionPlan }>(
+          `/admin/subscription-plans/${editingId}`,
+          { method: "PUT", body: JSON.stringify(payload) }
+        );
+        setPlans((prev) =>
+          prev.map((p) => (p.id === editingId ? res.plan : p))
+        );
+        notify("success", `${cleanName} updated.`);
+      } else {
+        const res = await apiRequest<{ plan: AdminSubscriptionPlan }>(
+          "/admin/subscription-plans",
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+        setPlans((prev) => [...prev, res.plan]);
+        notify("success", `${cleanName} added for sellers.`);
+      }
       resetForm();
       setIsFormOpen(false);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not save plan."
+      );
+    } finally {
+      setIsSaving(false);
     }
-    notify("success", `${plan.name} deleted.`);
+  };
+
+  const toggleActive = async (plan: AdminSubscriptionPlan) => {
+    const nextActive = !plan.active;
+    try {
+      await apiRequest(`/admin/subscription-plans/${plan.id}/active`, {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      setPlans((prev) =>
+        prev.map((p) => (p.id === plan.id ? { ...p, active: nextActive } : p))
+      );
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not update status."
+      );
+    }
+  };
+
+  const deletePlan = async (plan: AdminSubscriptionPlan) => {
+    try {
+      await apiRequest(`/admin/subscription-plans/${plan.id}`, {
+        method: "DELETE",
+      });
+      setPlans((prev) => prev.filter((item) => item.id !== plan.id));
+      if (editingId === plan.id) {
+        resetForm();
+        setIsFormOpen(false);
+      }
+      notify("success", `${plan.name} deleted.`);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Could not delete plan."
+      );
+    }
   };
 
   const previewRate = Number.parseFloat(dailyRate) || 0;
@@ -213,7 +261,7 @@ export function AdminSubscriptionsClient() {
       {/* Add / Edit Plan Form */}
       {isFormOpen && (
         <form
-          onSubmit={handleSubmit}
+          onSubmit={(e) => void handleSubmit(e)}
           className="flex flex-col gap-5 border border-border border-t-2 border-t-primary bg-surface p-5 shadow-card sm:p-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
@@ -347,9 +395,14 @@ export function AdminSubscriptionsClient() {
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary hover:bg-primary-hover"
+              disabled={isSaving}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50"
             >
-              <Check className="h-4 w-4" aria-hidden="true" />
+              {isSaving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Check className="h-4 w-4" aria-hidden="true" />
+              )}
               <span>{editingId ? "Update Plan" : "Save Plan"}</span>
             </button>
             <button
@@ -367,7 +420,12 @@ export function AdminSubscriptionsClient() {
       )}
 
       {/* Plans Grid */}
-      {plans.length === 0 ? (
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 border border-border bg-surface py-16 text-[13px] text-on-surface-muted shadow-card">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>Loading subscription plans...</span>
+        </div>
+      ) : plans.length === 0 ? (
         <section className="flex flex-col items-center justify-center gap-2 border border-border bg-surface py-16 text-center shadow-card">
           <Crown className="h-6 w-6 text-on-surface-muted" strokeWidth={1.75} />
           <p className="text-[14px] text-on-surface-muted">
@@ -390,7 +448,6 @@ export function AdminSubscriptionsClient() {
                     : "border border-border"
               } ${plan.active ? "" : "opacity-70"}`}
             >
-              {/* Card Top */}
               <div className="flex flex-1 flex-col gap-5 p-6">
                 <div className="flex items-center justify-between gap-2">
                   <span
@@ -401,7 +458,7 @@ export function AdminSubscriptionsClient() {
 
                   <button
                     type="button"
-                    onClick={() => toggleActive(plan.id)}
+                    onClick={() => void toggleActive(plan)}
                     className={`cursor-pointer px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] transition-opacity hover:opacity-80 ${
                       plan.active
                         ? "bg-success-container text-success-text"
@@ -445,7 +502,6 @@ export function AdminSubscriptionsClient() {
                 </ul>
               </div>
 
-              {/* Card Footer Actions */}
               <div className="flex items-center justify-between gap-3 border-t border-border bg-surface-subtle/50 px-6 py-3.5">
                 <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-on-surface-muted tabular-nums">
                   <Users className="h-3.5 w-3.5" aria-hidden="true" />
@@ -470,7 +526,7 @@ export function AdminSubscriptionsClient() {
 
                   <button
                     type="button"
-                    onClick={() => deletePlan(plan)}
+                    onClick={() => void deletePlan(plan)}
                     aria-label={`Delete ${plan.name}`}
                     className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted hover:border-error/40 hover:bg-error-container hover:text-error-text"
                   >

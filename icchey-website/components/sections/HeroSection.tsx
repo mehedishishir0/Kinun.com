@@ -5,13 +5,33 @@ import Image from "next/image";
 import Link from "next/link";
 import { Container } from "@/components/ui/Container";
 import { PromoShowcaseBanner } from "@/components/ui/PromoShowcaseBanner";
+import { apiRequest } from "@/lib/api";
 import { HERO_SLIDES, SIDE_PROMO_BANNERS } from "@/data/home";
+
+interface LiveHeroSlide {
+  id: string;
+  source?: "ADMIN" | "SELLER";
+  image: string;
+  href: string;
+  alt: string;
+  label: string;
+}
+
+const FALLBACK_SLIDES: LiveHeroSlide[] = HERO_SLIDES.map((s) => ({
+  id: s.id,
+  source: "ADMIN",
+  image: s.image,
+  href: s.href,
+  alt: s.alt,
+  label: s.label,
+}));
 
 const AUTO_SLIDE_MS = 4500;
 const DRAG_THRESHOLD_PX = 50;
 const CLICK_CANCEL_PX = 8;
 
 export function HeroSection() {
+  const [slides, setSlides] = useState<LiveHeroSlide[]>(FALLBACK_SLIDES);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -21,7 +41,41 @@ export function HeroSection() {
   const dragOffsetRef = useRef(0);
   const didDragRef = useRef(false);
 
-  const slideCount = HERO_SLIDES.length;
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiRequest<{
+          slides: Array<{
+            id: string;
+            source: "ADMIN" | "SELLER";
+            imageUrl: string;
+            targetUrl: string;
+            alt: string;
+          }>;
+        }>("/banners/public", { method: "GET", cache: "no-store" });
+        if (!active || !res.slides || res.slides.length === 0) return;
+        setSlides(
+          res.slides.map((item, idx) => ({
+            id: item.id,
+            source: item.source,
+            image: item.imageUrl,
+            href: item.targetUrl,
+            alt: item.alt || `Featured banner ${idx + 1}`,
+            label: `Go to slide ${idx + 1}`,
+          }))
+        );
+        setActiveIndex(0);
+      } catch {
+        // Keep static fallback slides if backend is unavailable
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const slideCount = slides.length;
 
   useEffect(() => {
     if (isPaused || isDragging) return;
@@ -91,10 +145,19 @@ export function HeroSection() {
     setIsDragging(false);
   };
 
-  const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
+  const handleLinkClick = (
+    event: MouseEvent<HTMLAnchorElement>,
+    slide: LiveHeroSlide
+  ) => {
     if (didDragRef.current) {
       event.preventDefault();
       didDragRef.current = false;
+      return;
+    }
+    if (slide.source === "SELLER") {
+      void apiRequest(`/banners/public/${slide.id}/click`, {
+        method: "POST",
+      }).catch(() => undefined);
     }
   };
 
@@ -123,12 +186,12 @@ export function HeroSection() {
                 transform: `translate3d(calc(-${activeIndex * 100}% + ${dragOffset}px), 0, 0)`,
               }}
             >
-              {HERO_SLIDES.map((slide, index) => (
+              {slides.map((slide, index) => (
                 <Link
                   key={slide.id}
                   href={slide.href}
                   draggable={false}
-                  onClick={handleLinkClick}
+                  onClick={(e) => handleLinkClick(e, slide)}
                   aria-label={slide.alt}
                   tabIndex={index === activeIndex ? 0 : -1}
                   className="relative block h-full w-full shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
@@ -137,6 +200,7 @@ export function HeroSection() {
                     src={slide.image}
                     alt={slide.alt}
                     fill
+                    unoptimized={slide.image.startsWith("http")}
                     draggable={false}
                     priority={index === 0}
                     quality={90}
@@ -152,7 +216,7 @@ export function HeroSection() {
               role="tablist"
               aria-label="Banner slides"
             >
-              {HERO_SLIDES.map((slide, index) => {
+              {slides.map((slide, index) => {
                 const isActive = index === activeIndex;
                 return (
                   <button

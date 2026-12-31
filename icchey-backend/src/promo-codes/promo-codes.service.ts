@@ -56,6 +56,29 @@ export interface SafePromoCode {
   updatedAt: Date;
 }
 
+function parsePromoExpiryDate(raw: string): Date {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return new Date(`${trimmed}T23:59:59.999Z`);
+  }
+  return new Date(trimmed);
+}
+
+export function isPromoExpired(expiresAt: Date | null): boolean {
+  if (!expiresAt) return false;
+  // Legacy date-only entries saved at exact UTC midnight (00:00:00.000Z)
+  // remain valid through the end of that selected calendar day.
+  const isUtcMidnight =
+    expiresAt.getUTCHours() === 0 &&
+    expiresAt.getUTCMinutes() === 0 &&
+    expiresAt.getUTCSeconds() === 0 &&
+    expiresAt.getUTCMilliseconds() === 0;
+  const effectiveMs = isUtcMidnight
+    ? expiresAt.getTime() + (24 * 60 * 60 * 1000 - 1)
+    : expiresAt.getTime();
+  return effectiveMs < Date.now();
+}
+
 @Injectable()
 export class PromoCodesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -117,7 +140,7 @@ export class PromoCodesService {
         maxDiscount,
         usageLimit: dto.usageLimit ?? 50,
         applyScope,
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        expiresAt: dto.expiresAt ? parsePromoExpiryDate(dto.expiresAt) : null,
         status: PromoStatus.ACTIVE,
         products: {
           create: validProductIds.map((productId) => ({ productId })),
@@ -203,7 +226,7 @@ export class PromoCodesService {
         maxDiscount,
         usageLimit: dto.usageLimit ?? 100,
         applyScope,
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        expiresAt: dto.expiresAt ? parsePromoExpiryDate(dto.expiresAt) : null,
         status: PromoStatus.ACTIVE,
         products: {
           create: validProductIds.map((productId) => ({ productId })),
@@ -256,7 +279,7 @@ export class PromoCodesService {
       throw new BadRequestException("Promo code is invalid or inactive.");
     }
 
-    if (promo.expiresAt && promo.expiresAt.getTime() < Date.now()) {
+    if (isPromoExpired(promo.expiresAt)) {
       throw new BadRequestException("This promo code has expired.");
     }
 
@@ -401,7 +424,7 @@ export class PromoCodesService {
             dto.expiresAt === undefined
               ? undefined
               : dto.expiresAt
-                ? new Date(dto.expiresAt)
+                ? parsePromoExpiryDate(dto.expiresAt)
                 : null,
         },
         include: PROMO_INCLUDE,

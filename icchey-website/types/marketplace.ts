@@ -125,6 +125,7 @@ export interface ProductReview {
   date: string;
   rating: number;
   comment: string;
+  images?: string[];
   helpfulCount: number;
   sellerReply?: string;
   avatarTone: "primary" | "accent";
@@ -132,6 +133,7 @@ export interface ProductReview {
 
 export interface SellerInfo {
   name: string;
+  storeId?: string;
   slug?: string;
   logoUrl?: string | null;
   initials: string;
@@ -152,6 +154,7 @@ export interface ProductVariantCombination {
 }
 
 export interface ProductDetail {
+  id?: string;
   slug: string;
   title: string;
   shortTitle: string;

@@ -50,8 +50,15 @@ model User {
   refreshTokens RefreshToken[]
   otpCodes      OtpCode[]
   store         Store?
-  cartItems     CartItem[]
-  wishlistItems WishlistItem[]
+  cartItems       CartItem[]
+  wishlistItems   WishlistItem[]
+  addresses       CustomerAddress[]
+  orderGroups     OrderGroup[]
+  orders          Order[]
+  reviews         Review[]
+  conversations   Conversation[]   @relation("CustomerConversations")
+  supportSessions SupportSession[] @relation("UserSupportSessions")
+  assignedSupport SupportSession[] @relation("AdminAssignedSessions")
 
   @@index([email])
   @@index([phone])
@@ -97,6 +104,11 @@ model Store {
   products        Product[]
   promoCodes      PromoCode[]
   flashDealItems  FlashDealItem[]
+  conversations   Conversation[]
+  subscriptions   SellerSubscription[]
+  heroAds         SellerHeroAd[]
+  orders          Order[]
+  reviews         Review[]
 
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
@@ -165,6 +177,8 @@ model Product {
   flashDealItems FlashDealItem[]
   cartItems      CartItem[]
   wishlistItems  WishlistItem[]
+  chatMessages   ChatMessage[]
+  reviews        Review[]
 
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -330,6 +344,167 @@ model CartItem {
   @@index([variantId])
 }
 
+model CustomerAddress {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String   @default("Home")
+  recipient String
+  phone     String
+  district  String
+  upazila   String
+  street    String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, isDefault])
+}
+
+// ==================== ORDERS & CHECKOUT PAYMENTS ====================
+
+enum PaymentMethod {
+  COD
+  BKASH
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  HANDED_TO_DELIVERY
+  COMPLETED
+  CANCELLED
+}
+
+model OrderGroup {
+  id             String        @id @default(cuid())
+  groupCode      String        @unique
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  paymentMethod  PaymentMethod
+  paymentStatus  PaymentStatus @default(PENDING)
+
+  subtotal       Float
+  discountAmount Float         @default(0)
+  deliveryFee    Float         @default(0)
+  totalAmount    Float
+  promoCode      String?
+
+  bkashPaymentId String?       @unique
+  bkashTrxId     String?
+  payerMsisdn    String?
+  bkashRawStatus String?
+
+  // Frozen shipping snapshot
+  recipient      String
+  phone          String
+  district       String
+  upazila        String
+  street         String
+  addressLabel   String        @default("Home")
+
+  orders         Order[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([paymentStatus])
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique
+  orderGroupId    String
+  orderGroup      OrderGroup    @relation(fields: [orderGroupId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storeId         String
+  store           Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  status          OrderStatus   @default(PENDING)
+  updatedByRole   String?
+
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus @default(PENDING)
+  bkashTrxId      String?
+
+  subtotal        Float
+  voucherDiscount Float         @default(0)
+  deliveryFee     Float         @default(0)
+  totalAmount     Float
+  promoCode       String?
+
+  // Frozen customer/shipping snapshot
+  customerName    String
+  customerPhone   String
+  district        String
+  upazila         String
+  street          String
+  addressLabel    String        @default("Home")
+
+  items           OrderItem[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([storeId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([orderGroupId])
+}
+
+model OrderItem {
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId     String
+  variantId     String?
+  title         String
+  slug          String
+  image         String   @default("")
+  variants      Json     @default("{}")
+  qty           Int
+  unitPrice     Float
+  originalPrice Float
+  isFlashDeal   Boolean  @default(false)
+  review        Review?
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Review {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  storeId      String
+  store        Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderItemId  String    @unique
+  orderItem    OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  rating       Int
+  comment      String
+  images       Json      @default("[]")
+  helpfulCount Int       @default(0)
+  sellerReply  String?
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([productId, createdAt])
+  @@index([userId, createdAt])
+  @@index([storeId])
+}
+
 model WishlistItem {
   id        String   @id @default(cuid())
   userId    String
@@ -341,6 +516,104 @@ model WishlistItem {
   @@unique([userId, productId])
   @@index([userId])
   @@index([productId])
+}
+
+model Conversation {
+  id              String        @id @default(cuid())
+  customerId      String
+  customer        User          @relation("CustomerConversations", fields: [customerId], references: [id], onDelete: Cascade)
+  storeId         String
+  store           Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  lastMessageText String?
+  lastMessageAt   DateTime      @default(now())
+  customerUnread  Int           @default(0)
+  sellerUnread    Int           @default(0)
+
+  messages        ChatMessage[]
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([customerId, storeId])
+  @@index([customerId, lastMessageAt])
+  @@index([storeId, lastMessageAt])
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  senderRole     Role
+  body           String
+  productId      String?
+  product        Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([productId])
+}
+
+enum SupportSessionType {
+  SELLER
+  CUSTOMER
+}
+
+enum SupportSessionStatus {
+  BOT
+  PENDING
+  LIVE
+  RESOLVED
+}
+
+enum SupportSenderType {
+  USER
+  BOT
+  ADMIN
+  SYSTEM
+}
+
+model SupportSession {
+  id              String               @id @default(cuid())
+  userId          String
+  user            User                 @relation("UserSupportSessions", fields: [userId], references: [id], onDelete: Cascade)
+  type            SupportSessionType
+  status          SupportSessionStatus @default(BOT)
+
+  assignedAdminId String?
+  assignedAdmin   User?                @relation("AdminAssignedSessions", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+
+  lastMessageText  String?
+  lastMessageAt    DateTime             @default(now())
+  initiatedByAdmin Boolean              @default(false)
+  requestedAt      DateTime?
+  approvedAt      DateTime?
+  resolvedAt      DateTime?
+
+  messages        SupportMessage[]
+
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([userId, status])
+  @@index([type, status, lastMessageAt])
+}
+
+model SupportMessage {
+  id             String              @id @default(cuid())
+  sessionId      String
+  session        SupportSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  senderType     SupportSenderType
+  senderName     String
+  body           String
+  subscriptionId String?
+  subscription   SellerSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  createdAt      DateTime            @default(now())
+
+  @@index([sessionId, createdAt])
+  @@index([subscriptionId])
 }
 
 model RefreshToken {
@@ -372,4 +645,131 @@ model OtpCode {
 
   @@index([userId, purpose])
   @@index([expiresAt])
+}
+
+// ==================== HERO BANNERS, SUBSCRIPTIONS & bKash ADS ====================
+
+enum BannerStatus {
+  LIVE
+  PAUSED
+}
+
+model HeroBanner {
+  id        String       @id @default(cuid())
+  imageUrl  String
+  publicId  String?
+  targetUrl String
+  altText   String?
+  status    BannerStatus @default(LIVE)
+  sortOrder Int          @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([status, sortOrder])
+}
+
+enum SubscriptionTierTone {
+  neutral
+  primary
+  accent
+}
+
+model SubscriptionPlan {
+  id            String               @id @default(cuid())
+  name          String
+  tierLabel     String               @default("Standard")
+  tierTone      SubscriptionTierTone @default(neutral)
+  dailyAds      Int                  @default(1)
+  dailyRate     Float
+  features      Json                 @default("[]")
+  isActive      Boolean              @default(true)
+  sortOrder     Int                  @default(0)
+  subscriptions SellerSubscription[]
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+enum SellerSubscriptionStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+model SellerSubscription {
+  id             String                   @id @default(cuid())
+  storeId        String
+  store          Store                    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  planId         String
+  plan           SubscriptionPlan         @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  planName       String
+  dailyAds       Int
+  dailyRate      Float
+  durationDays   Int
+  totalAmount    Float
+
+  status         SellerSubscriptionStatus @default(PENDING)
+  paymentMethod  String                   @default("bKash")
+  invoiceNumber  String                   @unique
+  bkashPaymentId String?                  @unique
+  bkashTrxId     String?
+  payerMsisdn    String?
+  bkashRawStatus String?
+
+  refundTrxId    String?
+  refundedAmount Float?
+  refundReason   String?
+  refundedAt     DateTime?
+
+  startAt        DateTime?
+  expiresAt      DateTime?
+
+  heroAds         SellerHeroAd[]
+  supportMessages SupportMessage[]
+
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  @@index([storeId, status])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+}
+
+enum SellerHeroAdStatus {
+  PENDING
+  LIVE
+  PAUSED
+  REJECTED
+}
+
+model SellerHeroAd {
+  id              String             @id @default(cuid())
+  storeId         String
+  store           Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  subscriptionId  String
+  subscription    SellerSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  imageUrl           String
+  publicId           String?
+  targetUrl          String
+  status             SellerHeroAdStatus @default(PENDING)
+  rejectionReason    String?
+  preferredStartDate DateTime?
+  startsAt           DateTime?
+  approvedAt         DateTime?
+  expiresAt          DateTime?
+  views              Int                @default(0)
+  clicks             Int                @default(0)
+
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([storeId, createdAt])
+  @@index([subscriptionId, status])
+  @@index([status, startsAt, expiresAt])
 }

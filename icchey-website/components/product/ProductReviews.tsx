@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Star, ThumbsUp } from "lucide-react";
+import Image from "next/image";
+import { Star, ThumbsUp, X } from "lucide-react";
+import { apiRequest } from "@/lib/api";
 import type { ProductReview } from "@/types/marketplace";
 
 interface ProductReviewsProps {
@@ -18,11 +20,18 @@ export function ProductReviews({
   reviews,
 }: ProductReviewsProps) {
   const [helpfulIds, setHelpfulIds] = useState<string[]>([]);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   const toggleHelpful = (id: string) => {
+    const already = helpfulIds.includes(id);
     setHelpfulIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      already ? prev.filter((item) => item !== id) : [...prev, id]
     );
+    if (!already) {
+      void apiRequest(`/reviews/${id}/helpful`, { method: "POST" }).catch(
+        () => undefined
+      );
+    }
   };
 
   return (
@@ -67,76 +76,134 @@ export function ProductReviews({
           </p>
         ) : (
           reviews.map((review) => {
-          const isHelpful = helpfulIds.includes(review.id);
-          const count = review.helpfulCount + (isHelpful ? 1 : 0);
+            const isHelpful = helpfulIds.includes(review.id);
+            const count = review.helpfulCount + (isHelpful ? 1 : 0);
 
-          return (
-            <article
-              key={review.id}
-              className="flex flex-col gap-2.5 border border-border bg-surface p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center text-[12px] font-semibold text-primary ${
-                      review.avatarTone === "primary"
-                        ? "bg-primary-container"
-                        : "bg-accent-container"
-                    }`}
-                  >
-                    {review.initials}
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="text-[14px] font-semibold leading-5 text-primary">
-                      {review.author}
+            return (
+              <article
+                key={review.id}
+                className="flex flex-col gap-2.5 border border-border bg-surface p-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center text-[12px] font-semibold text-primary ${
+                        review.avatarTone === "primary"
+                          ? "bg-primary-container"
+                          : "bg-accent-container"
+                      }`}
+                    >
+                      {review.initials}
                     </span>
-                    <span className="text-[12px] leading-4 text-on-surface-muted">
-                      {review.date} &middot; Verified Purchase
-                    </span>
+                    <div className="flex flex-col">
+                      <span className="text-[14px] font-semibold leading-5 text-primary">
+                        {review.author}
+                      </span>
+                      <span className="text-[12px] leading-4 text-on-surface-muted">
+                        {review.date} &middot; Verified Purchase
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-0.5" aria-hidden="true">
+                    {Array.from({ length: review.rating }).map((_, idx) => (
+                      <Star
+                        key={idx}
+                        className="h-3.5 w-3.5 fill-accent text-accent"
+                        strokeWidth={1.5}
+                      />
+                    ))}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-0.5" aria-hidden="true">
-                  {Array.from({ length: review.rating }).map((_, idx) => (
-                    <Star
-                      key={idx}
-                      className="h-3.5 w-3.5 fill-accent text-accent"
-                      strokeWidth={1.5}
-                    />
-                  ))}
-                </div>
-              </div>
+                <p className="text-[14px] leading-5 text-on-surface">
+                  {review.comment}
+                </p>
 
-              <p className="text-[14px] leading-5 text-on-surface-muted">
-                {review.comment}
-              </p>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
-                <button
-                  type="button"
-                  onClick={() => toggleHelpful(review.id)}
-                  aria-pressed={isHelpful}
-                  className={`inline-flex cursor-pointer items-center gap-1 font-medium transition-colors duration-150 ease-out ${
-                    isHelpful
-                      ? "text-primary"
-                      : "text-on-surface-muted hover:text-primary"
-                  }`}
-                >
-                  <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="tabular-nums">Helpful ({count})</span>
-                </button>
-
-                {review.sellerReply && (
-                  <span className="font-medium text-primary">
-                    Seller replied: &ldquo;{review.sellerReply}&rdquo;
-                  </span>
+                {review.images && review.images.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {review.images.map((url, idx) => (
+                      <button
+                        key={`${url}-${idx}`}
+                        type="button"
+                        onClick={() => setLightboxUrl(url)}
+                        aria-label="View review photo"
+                        className="relative h-16 w-16 cursor-pointer overflow-hidden border border-border bg-surface-subtle transition-opacity hover:opacity-90"
+                      >
+                        <Image
+                          src={url}
+                          alt={`Customer review photo ${idx + 1}`}
+                          fill
+                          unoptimized
+                          sizes="64px"
+                          className="object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
                 )}
-              </div>
-            </article>
-          );
-        })
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={() => toggleHelpful(review.id)}
+                    aria-pressed={isHelpful}
+                    className={`inline-flex cursor-pointer items-center gap-1 font-medium transition-colors duration-150 ease-out ${
+                      isHelpful
+                        ? "text-primary"
+                        : "text-on-surface-muted hover:text-primary"
+                    }`}
+                  >
+                    <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="tabular-nums">Helpful ({count})</span>
+                  </button>
+
+                  {review.sellerReply && (
+                    <span className="font-medium text-primary">
+                      Seller replied: &ldquo;{review.sellerReply}&rdquo;
+                    </span>
+                  )}
+                </div>
+              </article>
+            );
+          })
         )}
       </div>
+
+      {/* Review Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-primary/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review photo preview"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[88vh] w-full max-w-2xl overflow-hidden border border-border bg-surface p-2"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="Close preview"
+              className="absolute right-3 top-3 z-10 flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="relative aspect-square w-full bg-surface-subtle sm:aspect-[4/3]">
+              <Image
+                src={lightboxUrl}
+                alt="Full customer review photo"
+                fill
+                unoptimized
+                sizes="672px"
+                className="object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

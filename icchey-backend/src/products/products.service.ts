@@ -548,6 +548,241 @@ export class ProductsService {
     };
   }
 
+  async getSearchSuggestions(rawQuery: string, limitInput = 6) {
+    const q = rawQuery.trim();
+    const limit = Math.min(12, Math.max(1, Math.floor(Number(limitInput) || 6)));
+
+    if (!q) {
+      const topCategories = await this.prisma.category.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        take: 6,
+        select: { id: true, name: true, slug: true, imageUrl: true },
+      });
+      return {
+        query: "",
+        categories: topCategories,
+        suggestions: topCategories.map((c) => c.name),
+        products: [],
+      };
+    }
+
+    const qLower = q.toLowerCase();
+    const tokens = this.tokenizeSearchQuery(qLower);
+
+    const categoryOr: Prisma.CategoryWhereInput[] = [
+      { name: { contains: q, mode: "insensitive" } },
+      { slug: { contains: q, mode: "insensitive" } },
+      ...tokens.flatMap((token) => [
+        { name: { contains: token, mode: "insensitive" as const } },
+        { slug: { contains: token, mode: "insensitive" as const } },
+      ]),
+    ];
+
+    const productOr: Prisma.ProductWhereInput[] = this.buildSmartSearchOr(
+      q,
+      tokens
+    );
+
+    const [categories, candidateProducts] = await Promise.all([
+      this.prisma.category.findMany({
+        where: {
+          isActive: true,
+          OR: categoryOr,
+        },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        take: 5,
+        select: { id: true, name: true, slug: true, imageUrl: true },
+      }),
+      this.prisma.product.findMany({
+        where: {
+          status: ProductStatus.ACTIVE,
+          store: { status: StoreStatus.APPROVED, isPaused: false },
+          category: { isActive: true },
+          OR: productOr,
+        },
+        take: 40,
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          brand: true,
+          description: true,
+          soldCount: true,
+          rating: true,
+          createdAt: true,
+          store: { select: { name: true } },
+          category: { select: { name: true, slug: true } },
+          images: {
+            orderBy: { sortOrder: "asc" },
+            take: 1,
+            select: { url: true },
+          },
+          variants: {
+            select: { price: true, salePrice: true, stock: true },
+          },
+        },
+      }),
+    ]);
+
+    const ranked = candidateProducts
+      .map((row) => ({
+        row,
+        score: this.computeSearchScore(
+          {
+            title: row.title,
+            brand: row.brand,
+            description: row.description,
+            categoryName: row.category.name,
+            categorySlug: row.category.slug,
+            storeName: row.store.name,
+          },
+          qLower,
+          tokens
+        ),
+      }))
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.row.soldCount - a.row.soldCount ||
+          b.row.rating - a.row.rating ||
+          b.row.createdAt.getTime() - a.row.createdAt.getTime()
+      )
+      .slice(0, limit);
+
+    const suggestionSet = new Set<string>();
+    for (const cat of categories) {
+      suggestionSet.add(cat.name);
+    }
+    for (const { row } of ranked) {
+      if (row.brand?.trim() && row.brand.toLowerCase().includes(qLower)) {
+        suggestionSet.add(row.brand.trim());
+      }
+      suggestionSet.add(row.title);
+      if (suggestionSet.size >= 6) break;
+    }
+
+    const products = ranked.map(({ row }) => {
+      const regularPrices = row.variants
+        .map((v) => v.price)
+        .filter((p) => p > 0);
+      const effectivePrices = row.variants
+        .map((v) =>
+          v.salePrice !== null && v.salePrice > 0 ? v.salePrice : v.price
+        )
+        .filter((p) => p > 0);
+      const price =
+        effectivePrices.length > 0 ? Math.min(...effectivePrices) : 0;
+      const originalPrice =
+        regularPrices.length > 0 ? Math.min(...regularPrices) : price;
+      const discountPercent =
+        originalPrice > price && price > 0
+          ? Math.round(((originalPrice - price) / originalPrice) * 100)
+          : 0;
+
+      return {
+        id: row.id,
+        slug: row.slug,
+        title: row.title,
+        seller: row.store.name,
+        categoryName: row.category.name,
+        categorySlug: row.category.slug,
+        image: row.images[0]?.url ?? null,
+        price,
+        originalPrice,
+        discountPercent,
+      };
+    });
+
+    return {
+      query: q,
+      categories,
+      suggestions: Array.from(suggestionSet).slice(0, 6),
+      products,
+    };
+  }
+
+  private tokenizeSearchQuery(qLower: string): string[] {
+    const raw = qLower
+      .split(/[\s,\-_/]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2);
+    return Array.from(new Set(raw)).slice(0, 6);
+  }
+
+  private buildSmartSearchOr(
+    phrase: string,
+    tokens: string[]
+  ): Prisma.ProductWhereInput[] {
+    const clauses: Prisma.ProductWhereInput[] = [
+      { title: { contains: phrase, mode: "insensitive" } },
+      { brand: { contains: phrase, mode: "insensitive" } },
+      { description: { contains: phrase, mode: "insensitive" } },
+      { store: { name: { contains: phrase, mode: "insensitive" } } },
+      { category: { name: { contains: phrase, mode: "insensitive" } } },
+      { category: { slug: { contains: phrase, mode: "insensitive" } } },
+    ];
+
+    for (const token of tokens) {
+      clauses.push(
+        { title: { contains: token, mode: "insensitive" } },
+        { brand: { contains: token, mode: "insensitive" } },
+        { category: { name: { contains: token, mode: "insensitive" } } },
+        { category: { slug: { contains: token, mode: "insensitive" } } },
+        { store: { name: { contains: token, mode: "insensitive" } } },
+        { description: { contains: token, mode: "insensitive" } }
+      );
+    }
+
+    return clauses;
+  }
+
+  private computeSearchScore(
+    doc: {
+      title: string;
+      brand: string | null;
+      description: string | null;
+      categoryName: string;
+      categorySlug: string;
+      storeName: string;
+    },
+    qLower: string,
+    tokens: string[]
+  ): number {
+    let score = 0;
+    const title = doc.title.toLowerCase();
+    const brand = (doc.brand ?? "").toLowerCase();
+    const catName = doc.categoryName.toLowerCase();
+    const catSlug = doc.categorySlug.toLowerCase();
+    const store = doc.storeName.toLowerCase();
+    const desc = (doc.description ?? "").toLowerCase();
+
+    // Exact & phrase priority first (Daraz style)
+    if (title === qLower) score += 120;
+    else if (title.startsWith(qLower)) score += 80;
+    else if (title.includes(qLower)) score += 50;
+
+    if (catName === qLower || catSlug === qLower) score += 60;
+    else if (catName.includes(qLower) || catSlug.includes(qLower)) score += 35;
+
+    if (brand === qLower) score += 40;
+    else if (brand.includes(qLower)) score += 25;
+
+    if (store.includes(qLower)) score += 20;
+    if (desc.includes(qLower)) score += 8;
+
+    // Related keyword token scoring
+    for (const token of tokens) {
+      if (title.includes(token)) score += 14;
+      if (catName.includes(token) || catSlug.includes(token)) score += 10;
+      if (brand.includes(token)) score += 8;
+      if (store.includes(token)) score += 6;
+      if (desc.includes(token)) score += 3;
+    }
+
+    return score;
+  }
+
   async getPublicProductFeed(params: {
     tab?: string;
     category?: string;
@@ -582,13 +817,12 @@ export class ProductsService {
       };
     }
 
-    if (params.q?.trim()) {
-      const needle = params.q.trim();
-      where.OR = [
-        { title: { contains: needle, mode: "insensitive" } },
-        { brand: { contains: needle, mode: "insensitive" } },
-        { store: { name: { contains: needle, mode: "insensitive" } } },
-      ];
+    const rawQ = params.q?.trim() ?? "";
+    const qLower = rawQ.toLowerCase();
+    const tokens = rawQ ? this.tokenizeSearchQuery(qLower) : [];
+
+    if (rawQ) {
+      where.OR = this.buildSmartSearchOr(rawQ, tokens);
     }
 
     if (params.category?.trim()) {
@@ -662,6 +896,8 @@ export class ProductsService {
 
     const sortKey = params.sort || params.tab || "trending";
     const isPriceSort = sortKey === "price-asc" || sortKey === "price-desc";
+    const isRelevanceSort =
+      Boolean(rawQ) && (!params.sort || params.sort === "featured");
 
     let orderBy: Prisma.ProductOrderByWithRelationInput[];
     if (sortKey === "best-sellers" || sortKey === "sold-desc") {
@@ -693,9 +929,12 @@ export class ProductsService {
       id: true,
       slug: true,
       title: true,
+      brand: true,
+      description: true,
       rating: true,
       reviewCount: true,
       soldCount: true,
+      createdAt: true,
       store: { select: { name: true } },
       category: { select: { name: true, slug: true } },
       images: {
@@ -751,6 +990,47 @@ export class ProductsService {
       };
     };
 
+    if (isRelevanceSort) {
+      const allRows = await this.prisma.product.findMany({
+        where,
+        select: selectCard,
+        take: 200,
+      });
+      const ranked = allRows
+        .map((row) => ({
+          row,
+          score: this.computeSearchScore(
+            {
+              title: row.title,
+              brand: row.brand,
+              description: row.description,
+              categoryName: row.category.name,
+              categorySlug: row.category.slug,
+              storeName: row.store.name,
+            },
+            qLower,
+            tokens
+          ),
+        }))
+        .sort(
+          (a, b) =>
+            b.score - a.score ||
+            b.row.soldCount - a.row.soldCount ||
+            b.row.rating - a.row.rating ||
+            b.row.createdAt.getTime() - a.row.createdAt.getTime()
+        );
+      const items = ranked.slice(skip, skip + limit).map(({ row }) => mapRow(row));
+      const hasMore = skip + limit < ranked.length;
+      return {
+        items,
+        page,
+        limit,
+        nextPage: hasMore ? page + 1 : null,
+        hasMore,
+        ...(page === 1 ? { total: ranked.length } : {}),
+      };
+    }
+
     if (isPriceSort) {
       const allRows = await this.prisma.product.findMany({
         where,
@@ -781,7 +1061,6 @@ export class ProductsService {
       take: limit + 1,
     });
 
-    // Only run COUNT(*) on first page; subsequent infinite-scroll pages use take: limit + 1
     const [rows, total] =
       page === 1
         ? await Promise.all([rowsPromise, this.prisma.product.count({ where })])

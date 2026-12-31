@@ -20,6 +20,7 @@ const API_BASE_URL =
 
 interface ApiPublicProduct {
   id: string;
+  storeId?: string;
   slug: string;
   title: string;
   brand: string;
@@ -139,6 +140,7 @@ function mapApiProductToDetail(item: ApiPublicProduct): ProductDetail {
   }
 
   return {
+    id: item.id,
     slug: item.slug,
     title: item.title,
     shortTitle: item.title,
@@ -175,6 +177,7 @@ function mapApiProductToDetail(item: ApiPublicProduct): ProductDetail {
     reviews: [],
     seller: {
       name: item.storeName,
+      storeId: item.storeId,
       slug: item.storeSlug,
       logoUrl: item.storeLogoUrl ?? null,
       initials: getInitials(item.storeName),
@@ -197,10 +200,21 @@ export function DynamicProductPageClient({ slug }: { slug: string }) {
     const controller = new AbortController();
     (async () => {
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/products/${encodeURIComponent(slug)}`,
-          { method: "GET", cache: "no-store", signal: controller.signal }
-        );
+        const [response, reviewsRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/products/${encodeURIComponent(slug)}`, {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+          }),
+          fetch(
+            `${API_BASE_URL}/products/${encodeURIComponent(slug)}/reviews`,
+            {
+              method: "GET",
+              cache: "no-store",
+              signal: controller.signal,
+            }
+          ).catch(() => null),
+        ]);
         if (response.status === 404) {
           setNotFoundError(true);
           setProduct(null);
@@ -210,7 +224,26 @@ export function DynamicProductPageClient({ slug }: { slug: string }) {
           throw new Error("Could not load product details.");
         }
         const data = (await response.json()) as { product: ApiPublicProduct };
-        setProduct(mapApiProductToDetail(data.product));
+        const mapped = mapApiProductToDetail(data.product);
+        if (reviewsRes && reviewsRes.ok) {
+          const revData = (await reviewsRes.json()) as {
+            rating?: string;
+            reviewCount?: number;
+            ratingBreakdown?: { stars: number; percentage: number }[];
+            reviews?: ProductDetail["reviews"];
+          };
+          if (revData.rating !== undefined) mapped.rating = revData.rating;
+          if (revData.reviewCount !== undefined) {
+            mapped.reviewCount = revData.reviewCount;
+          }
+          if (revData.ratingBreakdown) {
+            mapped.ratingBreakdown = revData.ratingBreakdown;
+          }
+          if (revData.reviews) {
+            mapped.reviews = revData.reviews;
+          }
+        }
+        setProduct(mapped);
         setNotFoundError(false);
         setFetchError(null);
       } catch (err) {

@@ -1,38 +1,123 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { X } from "lucide-react";
+import Link from "next/link";
+import { Loader2, MapPin, Package, X } from "lucide-react";
 import { formatTaka } from "@/components/cart/CartContext";
-import {
-  ACCOUNT_ORDERS,
-  type AccountOrder,
-  type AccountOrderStatus,
-} from "@/data/account";
+import { ApiError, apiRequest } from "@/lib/api";
 
-const STATUS_TABS: ("All" | AccountOrderStatus)[] = [
-  "All",
-  "Processing",
-  "Shipped",
-  "Delivered",
-  "Cancelled",
+type OrderStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "HANDED_TO_DELIVERY"
+  | "COMPLETED"
+  | "CANCELLED";
+
+interface CustomerOrderItem {
+  id: string;
+  productId: string;
+  title: string;
+  slug: string;
+  image: string;
+  variants: Record<string, string>;
+  qty: number;
+  unitPrice: number;
+}
+
+interface CustomerOrder {
+  id: string;
+  orderNumber: string;
+  sellerName: string;
+  status: OrderStatus;
+  paymentMethod: "COD" | "BKASH";
+  paymentStatus: string;
+  bkashTrxId: string | null;
+  subtotal: number;
+  voucherDiscount: number;
+  deliveryFee: number;
+  totalAmount: number;
+  promoCode: string | null;
+  customerName: string;
+  customerPhone: string;
+  district: string;
+  upazila: string;
+  street: string;
+  items: CustomerOrderItem[];
+  createdAt: string;
+}
+
+const STATUS_TABS: ("ALL" | OrderStatus)[] = [
+  "ALL",
+  "PENDING",
+  "PROCESSING",
+  "HANDED_TO_DELIVERY",
+  "COMPLETED",
+  "CANCELLED",
 ];
 
-const STATUS_BADGE_CLASSES: Record<AccountOrderStatus, string> = {
-  Delivered: "bg-success-container text-success-text",
-  Shipped: "bg-accent-container text-on-accent-container",
-  Processing: "bg-primary-container text-primary",
-  Cancelled: "bg-error-container text-error-text",
+const STATUS_LABELS: Record<"ALL" | OrderStatus, string> = {
+  ALL: "All",
+  PENDING: "Pending",
+  PROCESSING: "Processing",
+  HANDED_TO_DELIVERY: "Shipped",
+  COMPLETED: "Delivered",
+  CANCELLED: "Cancelled",
 };
 
+const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
+  PENDING: "bg-surface-subtle text-on-surface-muted border border-border",
+  PROCESSING: "bg-primary-container text-primary",
+  HANDED_TO_DELIVERY: "bg-accent-container text-on-accent-container",
+  COMPLETED: "bg-success-container text-success-text",
+  CANCELLED: "bg-error-container text-error-text",
+};
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function OrdersClient() {
-  const [activeTab, setActiveTab] = useState<"All" | AccountOrderStatus>("All");
-  const [selectedOrder, setSelectedOrder] = useState<AccountOrder | null>(null);
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"ALL" | OrderStatus>("ALL");
+  const [selectedOrder, setSelectedOrder] = useState<CustomerOrder | null>(
+    null
+  );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiRequest<{ orders: CustomerOrder[] }>(
+          "/account/orders",
+          { method: "GET" }
+        );
+        if (!active) return;
+        setOrders(res.orders ?? []);
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof ApiError ? err.message : "Could not load your orders."
+        );
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filteredOrders = useMemo(() => {
-    if (activeTab === "All") return ACCOUNT_ORDERS;
-    return ACCOUNT_ORDERS.filter((order) => order.status === activeTab);
-  }, [activeTab]);
+    if (activeTab === "ALL") return orders;
+    return orders.filter((order) => order.status === activeTab);
+  }, [activeTab, orders]);
 
   return (
     <div className="flex w-full flex-col gap-5">
@@ -55,35 +140,59 @@ export function OrdersClient() {
                     : "border-border bg-surface text-on-surface-muted hover:border-primary hover:text-primary"
                 }`}
               >
-                {tab}
+                {STATUS_LABELS[tab]}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Orders Table */}
+      {error && (
+        <div className="border border-error/25 bg-error-container px-4 py-2.5 text-[13px] font-medium text-error-text">
+          {error}
+        </div>
+      )}
+
       <section className="w-full overflow-hidden border border-border bg-surface shadow-card">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-[13px]">
+          <table className="w-full min-w-[700px] text-left text-[13px]">
             <thead className="border-b border-border bg-surface-subtle/60 text-[12px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
               <tr>
                 <th className="px-5 py-3.5">Order</th>
                 <th className="px-5 py-3.5">Date</th>
                 <th className="px-5 py-3.5">Seller</th>
+                <th className="px-5 py-3.5">Payment</th>
                 <th className="px-5 py-3.5">Total</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
-              {filteredOrders.length === 0 ? (
+            <tbody className="divide-y divide-border tabular-nums">
+              {isLoading ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
+                    className="px-5 py-12 text-center text-[13px] text-on-surface-muted"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading orders...
+                    </span>
+                  </td>
+                </tr>
+              ) : filteredOrders.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
                     className="px-5 py-12 text-center text-[14px] text-on-surface-muted"
                   >
-                    No orders found.
+                    No orders found.{" "}
+                    <Link
+                      href="/products"
+                      className="font-semibold text-primary underline underline-offset-4"
+                    >
+                      Start shopping
+                    </Link>
                   </td>
                 </tr>
               ) : (
@@ -92,21 +201,31 @@ export function OrdersClient() {
                     key={order.id}
                     className="transition-colors duration-150 hover:bg-surface-subtle/40"
                   >
-                    <td className="px-5 py-4 font-semibold text-primary tabular-nums">
-                      {order.id}
+                    <td className="px-5 py-4 font-semibold text-primary">
+                      {order.orderNumber}
                     </td>
-                    <td className="px-5 py-4 text-on-surface-muted tabular-nums">
-                      {order.date}
+                    <td className="px-5 py-4 text-on-surface-muted">
+                      {formatDate(order.createdAt)}
                     </td>
-                    <td className="px-5 py-4 text-on-surface">{order.seller}</td>
-                    <td className="px-5 py-4 font-semibold text-primary tabular-nums">
-                      {formatTaka(order.total)}
+                    <td className="px-5 py-4 text-on-surface">
+                      {order.sellerName}
+                    </td>
+                    <td className="px-5 py-4 text-[12px]">
+                      <span className="font-medium text-primary">
+                        {order.paymentMethod === "BKASH" ? "bKash" : "COD"}
+                      </span>
+                      <span className="ml-1.5 text-on-surface-muted">
+                        ({order.paymentStatus})
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 font-semibold text-primary">
+                      {formatTaka(order.totalAmount)}
                     </td>
                     <td className="px-5 py-4">
                       <span
                         className={`inline-block px-2.5 py-0.5 text-[11px] font-semibold leading-[14px] ${STATUS_BADGE_CLASSES[order.status]}`}
                       >
-                        {order.status}
+                        {STATUS_LABELS[order.status]}
                       </span>
                     </td>
                     <td className="px-5 py-4 text-right">
@@ -126,52 +245,57 @@ export function OrdersClient() {
         </div>
       </section>
 
-      {/* Order Detail Drawer */}
+      {/* Details Modal */}
       {selectedOrder && (
         <div
-          className="fixed inset-0 z-50 flex justify-end"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-primary/50 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={`Order ${selectedOrder.id} details`}
         >
-          <button
-            type="button"
-            aria-label="Close order details"
-            onClick={() => setSelectedOrder(null)}
-            className="flex-1 bg-primary/40"
-          />
-          <div className="flex h-full w-full max-w-[440px] flex-col border-l border-border bg-surface shadow-card-hover">
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
-              <div className="flex items-center gap-2.5">
+          <div className="flex max-h-[90vh] w-full max-w-[620px] flex-col overflow-hidden border border-border border-t-2 border-t-primary bg-surface shadow-card-hover">
+            <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
+              <div>
                 <h2 className="text-[16px] font-semibold text-primary tabular-nums">
-                  {selectedOrder.id}
+                  {selectedOrder.orderNumber}
                 </h2>
-                <span
-                  className={`px-2 py-0.5 text-[11px] font-semibold leading-[14px] ${STATUS_BADGE_CLASSES[selectedOrder.status]}`}
-                >
-                  {selectedOrder.status}
-                </span>
+                <p className="text-[12px] text-on-surface-muted">
+                  {selectedOrder.sellerName} &middot;{" "}
+                  {formatDate(selectedOrder.createdAt)}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
                 aria-label="Close"
-                className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border text-on-surface hover:border-primary"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border text-on-surface-muted hover:border-primary hover:text-primary"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5">
-              {/* Items */}
-              <div className="flex flex-col gap-3">
-                <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
-                  Items
-                </span>
-                <ul className="divide-y divide-border border border-border">
-                  {selectedOrder.items.map((item) => (
-                    <li key={item.title} className="flex items-center gap-3 p-3">
-                      <div className="relative h-14 w-14 shrink-0 overflow-hidden bg-surface-subtle">
+            <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-6 text-[13px]">
+              <div className="border border-border bg-background p-4">
+                <p className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                  <MapPin className="h-4 w-4 text-accent" />
+                  <span>Delivery Address</span>
+                </p>
+                <p className="mt-1 font-medium text-on-surface">
+                  {selectedOrder.customerName} ·{" "}
+                  <span className="tabular-nums">
+                    {selectedOrder.customerPhone}
+                  </span>
+                </p>
+                <p className="text-on-surface-muted">
+                  {selectedOrder.street}, {selectedOrder.upazila},{" "}
+                  {selectedOrder.district}
+                </p>
+              </div>
+
+              <ul className="divide-y divide-border border border-border">
+                {selectedOrder.items.map((item) => (
+                  <li key={item.id} className="flex items-center gap-3 p-3.5">
+                    <div className="relative h-14 w-14 shrink-0 overflow-hidden border border-border bg-surface-subtle">
+                      {item.image ? (
                         <Image
                           src={item.image}
                           alt={item.title}
@@ -179,54 +303,63 @@ export function OrdersClient() {
                           sizes="56px"
                           className="object-cover"
                         />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-semibold text-primary">
-                          {item.title}
-                        </p>
-                        <p className="text-[12px] text-on-surface-muted tabular-nums">
-                          Qty {item.qty}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-[13px] font-semibold text-primary tabular-nums">
-                        {formatTaka(item.price)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                      ) : (
+                        <Package className="m-auto h-5 w-5 text-on-surface-muted" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-primary">
+                        {item.title}
+                      </p>
+                      <p className="text-[12px] text-on-surface-muted tabular-nums">
+                        {formatTaka(item.unitPrice)} &times; {item.qty}
+                      </p>
+                    </div>
+                    <p className="font-semibold text-primary tabular-nums">
+                      {formatTaka(item.unitPrice * item.qty)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
 
-              {/* Meta */}
-              <dl className="divide-y divide-border border border-border text-[13px]">
-                <div className="flex justify-between gap-4 px-4 py-3">
-                  <dt className="text-on-surface-muted">Date</dt>
-                  <dd className="font-medium text-primary tabular-nums">
-                    {selectedOrder.date}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-4 px-4 py-3">
-                  <dt className="text-on-surface-muted">Seller</dt>
-                  <dd className="font-medium text-primary">
-                    {selectedOrder.seller}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-4 px-4 py-3">
+              <dl className="flex flex-col gap-1.5 border-t border-border pt-3 tabular-nums">
+                <div className="flex justify-between">
                   <dt className="text-on-surface-muted">Payment</dt>
                   <dd className="font-medium text-primary">
-                    {selectedOrder.payment}
+                    {selectedOrder.paymentMethod === "BKASH"
+                      ? `bKash (${selectedOrder.paymentStatus})`
+                      : "Cash on Delivery"}
+                    {selectedOrder.bkashTrxId
+                      ? ` · ${selectedOrder.bkashTrxId}`
+                      : ""}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-4 px-4 py-3">
-                  <dt className="text-on-surface-muted">Address</dt>
-                  <dd className="max-w-[240px] text-right font-medium text-primary">
-                    {selectedOrder.address}
+                <div className="flex justify-between">
+                  <dt className="text-on-surface-muted">Subtotal</dt>
+                  <dd>{formatTaka(selectedOrder.subtotal)}</dd>
+                </div>
+                {selectedOrder.voucherDiscount > 0 && (
+                  <div className="flex justify-between text-success-text">
+                    <dt>
+                      Promo{" "}
+                      {selectedOrder.promoCode
+                        ? `(${selectedOrder.promoCode})`
+                        : ""}
+                    </dt>
+                    <dd>-{formatTaka(selectedOrder.voucherDiscount)}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <dt className="text-on-surface-muted">Delivery Fee</dt>
+                  <dd>
+                    {selectedOrder.deliveryFee === 0
+                      ? "Free"
+                      : formatTaka(selectedOrder.deliveryFee)}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-4 bg-surface-subtle/60 px-4 py-3">
-                  <dt className="font-semibold text-primary">Total</dt>
-                  <dd className="font-semibold text-primary tabular-nums">
-                    {formatTaka(selectedOrder.total)}
-                  </dd>
+                <div className="mt-1 flex justify-between border-t border-border pt-2 text-[15px] font-semibold text-primary">
+                  <dt>Total</dt>
+                  <dd>{formatTaka(selectedOrder.totalAmount)}</dd>
                 </div>
               </dl>
             </div>
