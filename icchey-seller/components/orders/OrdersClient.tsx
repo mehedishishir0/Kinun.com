@@ -52,6 +52,8 @@ interface SellerOrderRow {
   voucherDiscount: number;
   deliveryFee: number;
   totalAmount: number;
+  advancePaidAmount?: number;
+  dueAmount?: number;
   promoCode: string | null;
   customerName: string;
   customerPhone: string;
@@ -435,14 +437,17 @@ export function OrdersClient() {
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     <span
                       className={`px-2 py-0.5 text-[11px] font-semibold ${
-                        selectedOrder.paymentMethod === "BKASH"
+                        selectedOrder.paymentMethod === "BKASH" ||
+                        selectedOrder.paymentStatus === "PARTIAL"
                           ? "bg-success-container text-success-text"
                           : "border border-border bg-surface text-primary"
                       }`}
                     >
                       {selectedOrder.paymentMethod === "BKASH"
                         ? `bKash · ${selectedOrder.paymentStatus}`
-                        : `COD · ${selectedOrder.paymentStatus}`}
+                        : selectedOrder.paymentStatus === "PARTIAL"
+                          ? "COD · Delivery Paid"
+                          : `COD · ${selectedOrder.paymentStatus}`}
                     </span>
                     <span className="text-[12px] text-on-surface-muted">
                       {selectedOrder.district.toLowerCase() === "dhaka"
@@ -596,6 +601,30 @@ export function OrdersClient() {
                     {formatTaka(selectedOrder.totalAmount)}
                   </dd>
                 </div>
+                {selectedOrder.paymentMethod === "COD" &&
+                  (selectedOrder.advancePaidAmount ?? 0) > 0 && (
+                    <>
+                      <div className="flex items-center justify-between gap-2 text-[13px] text-success-text">
+                        <dt>Advance Paid (Delivery via bKash)</dt>
+                        <dd className="font-semibold">
+                          -{formatTaka(selectedOrder.advancePaidAmount ?? 0)}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[14px] font-semibold text-primary">
+                        <dt>Collect on Delivery</dt>
+                        <dd>
+                          {formatTaka(
+                            selectedOrder.dueAmount ??
+                              Math.max(
+                                0,
+                                selectedOrder.totalAmount -
+                                  (selectedOrder.advancePaidAmount ?? 0)
+                              )
+                          )}
+                        </dd>
+                      </div>
+                    </>
+                  )}
               </dl>
             </div>
 

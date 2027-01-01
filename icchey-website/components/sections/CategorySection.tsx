@@ -10,7 +10,7 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
   "http://localhost:4000/api/v1";
 
-const VISIBLE_SLOTS = 12;
+const VISIBLE_SLOTS = 8;
 const ROTATION_INTERVAL_MS = 2800;
 const EXIT_DURATION_MS = 220;
 
@@ -184,24 +184,15 @@ export function CategorySection() {
 
   return (
     <section id="categories">
-      <Container className="py-8 md:py-10">
-        <div className="flex items-end justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
-            <h2 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-primary md:text-[26px] md:leading-8">
-              Shop by Categories
-            </h2>
-            <p className="text-[14px] font-normal leading-5 text-on-surface-muted">
-              {isLoading
-                ? "Loading departments..."
-                : categories.length > VISIBLE_SLOTS
-                  ? `${categories.length} curated departments, refreshing live.`
-                  : `${categories.length} curated ${categories.length === 1 ? "department" : "departments"}.`}
-            </p>
-          </div>
+      <Container className="py-4 md:py-5">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-[18px] font-semibold leading-6 tracking-[-0.02em] text-primary md:text-[20px]">
+            Shop by Categories
+          </h2>
 
           <Link
             href="/products"
-            className="shrink-0 whitespace-nowrap text-[14px] font-medium leading-5 text-primary transition-opacity duration-150 ease-out hover:opacity-75"
+            className="shrink-0 whitespace-nowrap text-[13px] font-medium leading-5 text-primary transition-opacity duration-150 ease-out hover:opacity-75"
           >
             View all &rarr;
           </Link>
@@ -212,17 +203,17 @@ export function CategorySection() {
           onMouseLeave={() => setIsPaused(false)}
           onFocus={() => setIsPaused(true)}
           onBlur={() => setIsPaused(false)}
-          className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:gap-3 lg:grid-cols-6"
+          className="mt-2.5 grid grid-cols-4 gap-2 md:grid-cols-8 md:gap-2.5"
         >
           {isLoading
-            ? Array.from({ length: 12 }).map((_, idx) => (
+            ? Array.from({ length: 8 }).map((_, idx) => (
                 <div
                   key={`cat-skeleton-${idx}`}
                   className="flex flex-col overflow-hidden border border-border bg-surface shadow-card"
                 >
                   <div className="aspect-[4/3] w-full animate-pulse bg-surface-subtle" />
-                  <div className="border-t border-border px-2 py-2">
-                    <div className="mx-auto h-3.5 w-2/3 animate-pulse bg-surface-subtle" />
+                  <div className="border-t border-border px-1.5 py-1.5">
+                    <div className="mx-auto h-3 w-2/3 animate-pulse bg-surface-subtle" />
                   </div>
                 </div>
               ))

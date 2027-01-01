@@ -7,7 +7,13 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
-import { OtpPurpose, Role, StoreStatus, type User } from "@prisma/client";
+import {
+  NotificationType,
+  OtpPurpose,
+  Role,
+  StoreStatus,
+  type User,
+} from "@prisma/client";
 import * as bcrypt from "bcryptjs";
 import {
   normalizeEmail,
@@ -16,6 +22,7 @@ import {
 } from "../common/utils/identifier.util";
 import { generateUniqueStoreSlug } from "../common/utils/slug.util";
 import { MailService } from "../mail/mail.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { ChangePasswordDto } from "./dto/change-password.dto";
 import type { ForgotPasswordDto } from "./dto/forgot-password.dto";
@@ -43,7 +50,8 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokenService: TokenService,
-    private readonly mailService: MailService
+    private readonly mailService: MailService,
+    private readonly notifications: NotificationsService
   ) {}
 
   async register(dto: RegisterDto): Promise<{
@@ -209,6 +217,14 @@ export class AuthService {
           storeName: store?.name ?? null,
         })
         .catch(() => undefined);
+
+      const fullName = `${verifiedUser.firstName} ${verifiedUser.lastName}`.trim();
+      this.notifications.notifyAdmins({
+        type: NotificationType.STORE,
+        title: `New seller registered: ${store?.name || fullName}`,
+        body: `Verified email: ${verifiedUser.email}`,
+        href: "/sellers",
+      });
     }
 
     return this.issueSession(verifiedUser, meta);

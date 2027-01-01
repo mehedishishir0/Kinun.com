@@ -77,6 +77,10 @@ interface ProductsContextValue {
   error: string | null;
   refreshProducts: () => Promise<void>;
   addProduct: (payload: CreateSellerProductPayload) => Promise<SellerProduct>;
+  updateProduct: (
+    id: string,
+    payload: CreateSellerProductPayload
+  ) => Promise<SellerProduct>;
   toggleStatus: (id: string) => Promise<SellerProductStatus>;
   duplicateProduct: (id: string) => Promise<SellerProduct>;
   deleteProduct: (id: string) => Promise<void>;
@@ -156,6 +160,27 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const updateProduct = useCallback(
+    async (
+      id: string,
+      payload: CreateSellerProductPayload
+    ): Promise<SellerProduct> => {
+      const data = await apiRequest<{ product: ApiProduct }>(
+        `/seller/products/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+      const mapped = mapApiProduct(data.product);
+      setProducts((prev) =>
+        prev.map((item) => (item.id === id ? mapped : item))
+      );
+      return mapped;
+    },
+    []
+  );
+
   const toggleStatus = useCallback(
     async (id: string): Promise<SellerProductStatus> => {
       const current = products.find((p) => p.id === id);
@@ -203,6 +228,7 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
       error,
       refreshProducts,
       addProduct,
+      updateProduct,
       toggleStatus,
       duplicateProduct,
       deleteProduct,
@@ -213,6 +239,7 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
       error,
       refreshProducts,
       addProduct,
+      updateProduct,
       toggleStatus,
       duplicateProduct,
       deleteProduct,

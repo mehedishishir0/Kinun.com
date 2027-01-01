@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { BestSellerStoresSection } from "@/components/sections/BestSellerStoresSection";
 import { CategorySection } from "@/components/sections/CategorySection";
 import { FlashDealsSection } from "@/components/sections/FlashDealsSection";
 import { HeroSection } from "@/components/sections/HeroSection";
 import { NewsletterSection } from "@/components/sections/NewsletterSection";
-import { PopularBrandsSection } from "@/components/sections/PopularBrandsSection";
+import { OfficialStoresSection } from "@/components/sections/OfficialStoresSection";
 import { ProductCollectionSection } from "@/components/sections/ProductCollectionSection";
 import { WhyShopSection } from "@/components/sections/WhyShopSection";
 import { SITE_CONFIG } from "@/data/site";
@@ -26,7 +27,8 @@ export default function HomePage() {
       <CategorySection />
       <FlashDealsSection />
       <ProductCollectionSection />
-      <PopularBrandsSection />
+      <OfficialStoresSection />
+      <BestSellerStoresSection />
       <WhyShopSection />
       <NewsletterSection />
     </>

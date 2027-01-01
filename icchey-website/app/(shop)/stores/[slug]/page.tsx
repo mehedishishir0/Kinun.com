@@ -18,6 +18,15 @@ export async function generateMetadata({
   return {
     title: `${readable} — Store`,
     description: `Browse verified products and details from ${readable} on Icchey.`,
+    alternates: {
+      canonical: `/stores/${slug}`,
+    },
+    openGraph: {
+      title: `${readable} | Icchey`,
+      description: `Shop directly from ${readable} on Icchey — verified sellers across Bangladesh.`,
+      url: `/stores/${slug}`,
+      type: "website",
+    },
   };
 }
 

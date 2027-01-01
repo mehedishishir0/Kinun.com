@@ -59,6 +59,8 @@ model User {
   conversations   Conversation[]   @relation("CustomerConversations")
   supportSessions SupportSession[] @relation("UserSupportSessions")
   assignedSupport SupportSession[] @relation("AdminAssignedSessions")
+  notifications   Notification[]
+  productViews    ProductView[]
 
   @@index([email])
   @@index([phone])
@@ -96,6 +98,10 @@ model Store {
   // Seller Pause Control (separate from admin suspension)
   isPaused        Boolean     @default(false)
   pausedAt        DateTime?
+
+  // Official Icchey sub-brand store (0% fee, complimentary ads & subscriptions)
+  isOfficial      Boolean     @default(false)
+  commissionRate  Float?
 
   // Cached Storefront Stats
   rating          Float       @default(0)
@@ -170,6 +176,7 @@ model Product {
   rating         Float            @default(0)
   reviewCount    Int              @default(0)
   soldCount      Int              @default(0)
+  viewCount      Int              @default(0)
 
   images         ProductImage[]
   variants       ProductVariant[]
@@ -179,6 +186,7 @@ model Product {
   wishlistItems  WishlistItem[]
   chatMessages   ChatMessage[]
   reviews        Review[]
+  productViews   ProductView[]
 
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -186,6 +194,24 @@ model Product {
   @@index([storeId, status])
   @@index([categoryId, status])
   @@index([createdAt])
+  @@index([viewCount])
+}
+
+model ProductView {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  viewCount      Int       @default(1)
+  lastViewedAt   DateTime  @default(now())
+  lastFollowUpAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([userId, productId])
+  @@index([viewCount, lastViewedAt])
+  @@index([productId])
+  @@index([userId])
 }
 
 model ProductImage {
@@ -370,6 +396,7 @@ enum PaymentMethod {
 
 enum PaymentStatus {
   PENDING
+  PARTIAL
   PAID
   FAILED
   CANCELLED
@@ -395,9 +422,10 @@ model OrderGroup {
 
   subtotal       Float
   discountAmount Float         @default(0)
-  deliveryFee    Float         @default(0)
-  totalAmount    Float
-  promoCode      String?
+  deliveryFee       Float         @default(0)
+  totalAmount       Float
+  advancePaidAmount Float         @default(0)
+  promoCode         String?
 
   bkashPaymentId String?       @unique
   bkashTrxId     String?
@@ -439,9 +467,10 @@ model Order {
 
   subtotal        Float
   voucherDiscount Float         @default(0)
-  deliveryFee     Float         @default(0)
-  totalAmount     Float
-  promoCode       String?
+  deliveryFee       Float         @default(0)
+  totalAmount       Float
+  advancePaidAmount Float         @default(0)
+  promoCode         String?
 
   // Frozen customer/shipping snapshot
   customerName    String
@@ -772,4 +801,35 @@ model SellerHeroAd {
   @@index([storeId, createdAt])
   @@index([subscriptionId, status])
   @@index([status, startsAt, expiresAt])
+}
+
+enum NotificationType {
+  ORDER
+  STORE
+  REVIEW
+  AD
+  SUBSCRIPTION
+  SYSTEM
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType @default(SYSTEM)
+  title     String
+  body      String?
+  href      String?
+  isRead    Boolean          @default(false)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
+}
+
+model PlatformSetting {
+  id                        String   @id @default("default")
+  requireCodDeliveryAdvance Boolean  @default(false)
+  updatedAt                 DateTime @updatedAt
 }

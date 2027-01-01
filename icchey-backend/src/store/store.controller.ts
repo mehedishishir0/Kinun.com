@@ -28,6 +28,7 @@ import {
 } from "../upload/upload.service";
 import { DeleteStoreDto } from "./dto/delete-store.dto";
 import { UpdateSellerStatusDto } from "./dto/update-seller-status.dto";
+import { UpdateStoreOfficialDto } from "./dto/update-store-official.dto";
 import { UpdateStorePauseDto } from "./dto/update-store-pause.dto";
 import { UpsertStoreDto } from "./dto/upsert-store.dto";
 import { StoreService } from "./store.service";
@@ -151,6 +152,22 @@ export class StoreController {
   ) {
     const seller = await this.storeService.updateSellerStatus(id, dto);
     return { seller };
+  }
+
+  @Patch("admin/sellers/:id/official")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async updateSellerOfficial(
+    @Param("id") id: string,
+    @Body() dto: UpdateStoreOfficialDto
+  ) {
+    const seller = await this.storeService.updateSellerOfficial(id, dto);
+    return { seller };
+  }
+
+  @Get("stores/showcase")
+  async getPublicStoreShowcase() {
+    return this.storeService.getPublicStoreShowcase();
   }
 
   @Get("stores/:slug")

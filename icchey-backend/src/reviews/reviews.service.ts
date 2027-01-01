@@ -3,7 +3,8 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { OrderStatus, Prisma } from "@prisma/client";
+import { NotificationType, OrderStatus, Prisma } from "@prisma/client";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { UploadService } from "../upload/upload.service";
 import type { CreateReviewDto, UpdateReviewDto } from "./dto/review.dto";
@@ -44,7 +45,8 @@ function getInitials(name: string): string {
 export class ReviewsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly uploadService: UploadService
+    private readonly uploadService: UploadService,
+    private readonly notifications: NotificationsService
   ) {}
 
   private async recalculateRatings(productId: string, storeId: string) {
@@ -97,7 +99,7 @@ export class ReviewsService {
               id: true,
               orderNumber: true,
               updatedAt: true,
-              store: { select: { name: true } },
+              store: { select: { name: true, userId: true } },
             },
           },
         },
@@ -117,7 +119,7 @@ export class ReviewsService {
               },
             },
           },
-          store: { select: { name: true } },
+          store: { select: { name: true, userId: true } },
           orderItem: {
             select: {
               image: true,
@@ -207,7 +209,7 @@ export class ReviewsService {
         images: cleanImages,
       },
       include: {
-        store: { select: { name: true } },
+        store: { select: { name: true, userId: true } },
         product: {
           select: {
             title: true,
@@ -231,6 +233,14 @@ export class ReviewsService {
     });
 
     await this.recalculateRatings(created.productId, created.storeId);
+
+    this.notifications.notifyUser({
+      userId: created.store.userId,
+      type: NotificationType.REVIEW,
+      title: `New ${created.rating}-star review on ${created.product.title || created.orderItem.title}`,
+      body: created.comment ? created.comment.slice(0, 120) : undefined,
+      href: "/reviews",
+    });
 
     return {
       review: {
@@ -480,6 +490,14 @@ export class ReviewsService {
     const updated = await this.prisma.review.update({
       where: { id: review.id },
       data: { sellerReply: reply },
+    });
+
+    this.notifications.notifyUser({
+      userId: review.userId,
+      type: NotificationType.REVIEW,
+      title: `${store.name} replied to your review`,
+      body: reply.slice(0, 120),
+      href: "/account/reviews",
     });
 
     return {

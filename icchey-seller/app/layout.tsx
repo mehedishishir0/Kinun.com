@@ -11,9 +11,33 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Icchey Seller — Merchant Portal",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://seller.icchey.live"
+  ),
+  title: {
+    default: "Icchey Seller — Merchant Portal",
+    template: "%s",
+  },
   description:
-    "Manage products, orders, customers, payouts, and store analytics on Icchey.",
+    "Manage your Icchey store, products, orders, flash deals, promo codes, reviews, payouts, and customer messages.",
+  applicationName: "Icchey Seller",
+  openGraph: {
+    type: "website",
+    siteName: "Icchey Seller",
+    title: "Icchey Seller — Merchant Portal",
+    description: "Grow your business with the Icchey Seller Merchant Portal.",
+    images: [{ url: "/images/auth/seller-handover.jpg", alt: "Icchey Seller" }],
+  },
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
+  },
 };
 
 export default function RootLayout({

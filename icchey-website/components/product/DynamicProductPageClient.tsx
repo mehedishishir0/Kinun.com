@@ -259,6 +259,36 @@ export function DynamicProductPageClient({ slug }: { slug: string }) {
     return () => controller.abort();
   }, [slug]);
 
+  useEffect(() => {
+    if (!product || notFoundError) return;
+    const cooldownKey = `icchey_viewed_${slug}`;
+    try {
+      const last = Number(window.sessionStorage.getItem(cooldownKey) ?? 0);
+      if (last && Date.now() - last < 3 * 60 * 1000) return;
+    } catch {
+      // sessionStorage may be unavailable in private browsing
+    }
+
+    const timer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem(cooldownKey, String(Date.now()));
+      } catch {
+        // ignore storage errors
+      }
+      void fetch(
+        `${API_BASE_URL}/products/${encodeURIComponent(slug)}/view`,
+        {
+          method: "POST",
+          headers: { "x-auth-scope": "customer" },
+          credentials: "include",
+          keepalive: true,
+        }
+      ).catch(() => {});
+    }, 4000);
+
+    return () => window.clearTimeout(timer);
+  }, [product, notFoundError, slug]);
+
   if (isLoading) {
     return (
       <div className="flex flex-col gap-6">

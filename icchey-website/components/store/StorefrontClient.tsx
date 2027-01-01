@@ -60,6 +60,7 @@ interface ApiPublicStore {
   reviewCount: number;
   productCount: number;
   verified: boolean;
+  isOfficial?: boolean;
   createdAt: string;
 }
 
@@ -68,6 +69,7 @@ interface ApiFeedItem {
   slug: string;
   title: string;
   seller: string;
+  isOfficial?: boolean;
   categoryName: string;
   categorySlug: string;
   images: string[];
@@ -114,6 +116,7 @@ function mapFeedItem(item: ApiFeedItem): CollectionProduct {
   return {
     id: item.id,
     seller: item.seller,
+    isOfficial: item.isOfficial,
     title: item.title,
     image: item.images[0] ?? "",
     images: item.images,
@@ -410,11 +413,18 @@ export function StorefrontClient({ slug }: { slug: string }) {
                 <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-primary sm:text-[26px]">
                   {store.name}
                 </h1>
-                {store.verified && (
-                  <span className="inline-flex items-center gap-1 bg-success-container px-2 py-0.5 text-[11px] font-semibold leading-[14px] text-success-text">
-                    <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Verified</span>
+                {store.isOfficial ? (
+                  <span className="inline-flex items-center gap-1 rounded bg-accent-container px-2 py-0.5 text-[11px] font-semibold leading-[14px] text-on-accent-container">
+                    <BadgeCheck className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                    <span>Icchey Official</span>
                   </span>
+                ) : (
+                  store.verified && (
+                    <span className="inline-flex items-center gap-1 bg-success-container px-2 py-0.5 text-[11px] font-semibold leading-[14px] text-success-text">
+                      <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Verified</span>
+                    </span>
+                  )
                 )}
               </div>
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SubscriptionClient } from "@/components/subscription/SubscriptionClient";
 
 export const metadata: Metadata = {
-  title: "Subscription — Kinun Seller",
+  title: "Subscription — Icchey Seller",
 };
 
 export default function SubscriptionPage() {

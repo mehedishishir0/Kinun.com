@@ -13,12 +13,15 @@ import { CategoriesModule } from "./categories/categories.module";
 import { ChatModule } from "./chat/chat.module";
 import { CustomersModule } from "./customers/customers.module";
 import { FlashDealsModule } from "./flash-deals/flash-deals.module";
+import { InsightsModule } from "./insights/insights.module";
 import { MailModule } from "./mail/mail.module";
+import { NotificationsModule } from "./notifications/notifications.module";
 import { OrdersModule } from "./orders/orders.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ProductsModule } from "./products/products.module";
 import { PromoCodesModule } from "./promo-codes/promo-codes.module";
 import { ReviewsModule } from "./reviews/reviews.module";
+import { SettingsModule } from "./settings/settings.module";
 import { StoreModule } from "./store/store.module";
 import { SupportModule } from "./support/support.module";
 import { UploadModule } from "./upload/upload.module";
@@ -36,7 +39,9 @@ import { WishlistModule } from "./wishlist/wishlist.module";
       },
     ]),
     PrismaModule,
+    SettingsModule,
     MailModule,
+    NotificationsModule,
     AuthModule,
     UploadModule,
     StoreModule,
@@ -49,6 +54,7 @@ import { WishlistModule } from "./wishlist/wishlist.module";
     AddressesModule,
     AdsModule,
     FlashDealsModule,
+    InsightsModule,
     CartModule,
     OrdersModule,
     WishlistModule,

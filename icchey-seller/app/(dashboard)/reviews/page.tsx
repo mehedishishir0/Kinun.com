@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ReviewsClient } from "@/components/reviews/ReviewsClient";
 
 export const metadata: Metadata = {
-  title: "Reviews — Kinun Seller",
+  title: "Reviews — Icchey Seller",
 };
 
 export default function ReviewsPage() {

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Check, ShoppingCart } from "lucide-react";
+import { BadgeCheck, Check, ShoppingCart } from "lucide-react";
 import { useCart } from "@/components/cart/CartContext";
 import { ProductImageCycler } from "@/components/ui/ProductImageCycler";
 import type { CollectionProduct } from "@/types/marketplace";
@@ -91,10 +91,10 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
   };
 
   return (
-    <article className="group flex flex-col overflow-hidden border border-border bg-surface shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover">
+    <article className="group flex h-full flex-col overflow-hidden border border-border bg-surface shadow-card transition-shadow duration-150 ease-out hover:shadow-card-hover">
       <Link
         href={product.href}
-        className="relative aspect-square w-full overflow-hidden bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+        className="relative aspect-[4/3] w-full overflow-hidden bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       >
         <ProductImageCycler
           images={product.images}
@@ -102,20 +102,26 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           staggerIndex={index}
         />
         {hasDiscount && product.discountLabel && (
-          <span className="pointer-events-none absolute left-3 top-3 bg-error-container px-2 py-1 text-[12px] font-semibold leading-4 tracking-[0.25px] text-error-text tabular-nums">
+          <span className="pointer-events-none absolute left-2 top-2 bg-error-container px-1.5 py-0.5 text-[11px] font-semibold leading-4 tracking-[0.2px] text-error-text tabular-nums">
             {product.discountLabel}
           </span>
         )}
       </Link>
 
-      <div className="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
+      <div className="flex flex-1 flex-col gap-1 p-2.5 sm:p-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-[12px] font-semibold leading-4 tracking-[0.25px] text-on-surface-muted">
-            {product.seller}
+          <span className="inline-flex min-w-0 items-center gap-1 text-[11px] font-medium leading-4 tracking-[0.2px] text-on-surface-muted">
+            <span className="truncate">{product.seller}</span>
+            {product.isOfficial && (
+              <BadgeCheck
+                className="h-3 w-3 shrink-0 text-accent"
+                aria-label="Icchey Official Store"
+              />
+            )}
           </span>
           {typeof product.totalStock === "number" && (
             <span
-              className={`shrink-0 text-[11px] font-medium tabular-nums ${
+              className={`shrink-0 text-[10px] font-medium tabular-nums ${
                 isOutOfStock ? "text-error-text" : "text-success-text"
               }`}
             >
@@ -124,24 +130,24 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           )}
         </div>
 
-        <h3 className="line-clamp-2 text-[14px] font-semibold leading-5 text-on-surface sm:text-[15px]">
+        <h3 className="line-clamp-2 min-h-[36px] text-[13px] font-semibold leading-[18px] text-on-surface">
           <Link href={product.href} className="hover:text-primary">
             {product.title}
           </Link>
         </h3>
 
-        <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-2 tabular-nums">
-          <div className="flex items-baseline gap-2">
-            <span className="text-[17px] font-semibold leading-6 text-primary">
+        <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-1 tabular-nums">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-[15px] font-semibold leading-5 text-primary">
               {product.price}
             </span>
             {hasDiscount && product.originalPrice && (
-              <span className="text-[13px] font-normal leading-[18px] text-on-surface-muted line-through">
+              <span className="text-[12px] font-normal leading-4 text-on-surface-muted line-through">
                 {product.originalPrice}
               </span>
             )}
           </div>
-          <span className="text-[12px] font-normal leading-[18px] text-on-surface-muted">
+          <span className="text-[11px] font-normal leading-4 text-on-surface-muted">
             {product.soldCount}
           </span>
         </div>
@@ -150,7 +156,7 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           type="button"
           onClick={() => void handleAddToCart()}
           disabled={isOutOfStock}
-          className="mt-2 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 bg-primary px-2 text-[12px] font-semibold leading-4 tracking-[0.25px] text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-1.5 inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 bg-primary px-2 text-[12px] font-semibold leading-4 tracking-[0.2px] text-on-primary transition-colors duration-150 ease-out hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isOutOfStock ? (
             <span>Out of Stock</span>

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent,
 } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -26,11 +27,11 @@ import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
 import type {
   CategorySchema,
+  EditableSellerProduct,
   ProductImageUpload,
   SellerProductStatus,
 } from "@/types/seller";
 
-const COMMISSION_RATE = 0.05;
 const MAX_IMAGES = 6;
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
@@ -68,47 +69,99 @@ function generateSku(title: string, attrs: Record<string, string>): string {
   return suffix ? `${prefix}-${suffix}` : prefix;
 }
 
-export function AddProductForm() {
+interface AddProductFormProps {
+  initialProduct?: EditableSellerProduct;
+}
+
+export function AddProductForm({ initialProduct }: AddProductFormProps = {}) {
+  const isEditMode = Boolean(initialProduct);
   const router = useRouter();
-  const { addProduct } = useSellerProducts();
+  const { addProduct, updateProduct } = useSellerProducts();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Build initial variant drafts & single pricing when editing
+  const initialDraftMap = useMemo(() => {
+    const map: Record<
+      string,
+      { id?: string; price: string; salePrice: string; stock: string; sku: string }
+    > = {};
+    if (initialProduct?.hasVariants) {
+      for (const v of initialProduct.variants) {
+        map[buildVariantKey(v.attrs)] = {
+          id: v.id,
+          price: String(v.price),
+          salePrice: v.salePrice && v.salePrice > 0 ? String(v.salePrice) : "",
+          stock: String(v.stock),
+          sku: v.sku,
+        };
+      }
+    }
+    return map;
+  }, [initialProduct]);
+
+  const initialSingleVariant =
+    initialProduct && !initialProduct.hasVariants
+      ? initialProduct.variants[0]
+      : undefined;
+
   // Basic Info
-  const [title, setTitle] = useState("");
-  const [brand, setBrand] = useState("");
-  const [description, setDescription] = useState("");
-  const [images, setImages] = useState<ProductImageUpload[]>([]);
+  const [title, setTitle] = useState(initialProduct?.title ?? "");
+  const [brand, setBrand] = useState(initialProduct?.brand ?? "");
+  const [description, setDescription] = useState(
+    initialProduct?.description ?? ""
+  );
+  const [images, setImages] = useState<ProductImageUpload[]>(
+    initialProduct?.images ?? []
+  );
   const [isUploadingImages, setIsUploadingImages] = useState(false);
+  const [isDraggingImages, setIsDraggingImages] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Category & Dynamic Schema
   const [categories, setCategories] = useState<CategorySchema[]>([]);
   const [isLoadingCategories, setIsLoadingCategories] = useState(true);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
-  const [categoryId, setCategoryId] = useState("");
-  const [specs, setSpecs] = useState<Record<string, string>>({});
+  const [categoryId, setCategoryId] = useState(initialProduct?.categoryId ?? "");
+  const [specs, setSpecs] = useState<Record<string, string>>(
+    initialProduct?.specs ?? {}
+  );
 
   // Variants Toggle & Options
-  const [hasVariants, setHasVariants] = useState(true);
+  const [hasVariants, setHasVariants] = useState(
+    initialProduct ? initialProduct.hasVariants : true
+  );
   const [selectedOptions, setSelectedOptions] = useState<
     Record<string, string[]>
-  >({});
+  >(initialProduct?.variantOptions ?? {});
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
   const [variantDrafts, setVariantDrafts] = useState<
-    Record<string, { price: string; salePrice: string; stock: string; sku: string }>
-  >({});
+    Record<
+      string,
+      { id?: string; price: string; salePrice: string; stock: string; sku: string }
+    >
+  >(initialDraftMap);
 
   // Bulk Apply inputs
   const [bulkPrice, setBulkPrice] = useState("");
   const [bulkStock, setBulkStock] = useState("");
 
   // Simple Single-Product Pricing (when hasVariants = false)
-  const [singlePrice, setSinglePrice] = useState("");
-  const [singleSalePrice, setSingleSalePrice] = useState("");
-  const [singleStock, setSingleStock] = useState("10");
-  const [singleSku, setSingleSku] = useState("");
+  const [singlePrice, setSinglePrice] = useState(
+    initialSingleVariant ? String(initialSingleVariant.price) : ""
+  );
+  const [singleSalePrice, setSingleSalePrice] = useState(
+    initialSingleVariant?.salePrice && initialSingleVariant.salePrice > 0
+      ? String(initialSingleVariant.salePrice)
+      : ""
+  );
+  const [singleStock, setSingleStock] = useState(
+    initialSingleVariant ? String(initialSingleVariant.stock) : "10"
+  );
+  const [singleSku, setSingleSku] = useState(initialSingleVariant?.sku ?? "");
 
-  const [status, setStatus] = useState<SellerProductStatus>("Active");
+  const [status, setStatus] = useState<SellerProductStatus>(
+    initialProduct?.status === "DRAFT" ? "Draft" : "Active"
+  );
   const [error, setError] = useState<string | null>(null);
 
   const loadCategories = useCallback(async () => {
@@ -136,7 +189,7 @@ export function AddProductForm() {
       if (!active) return;
       setCategories(result.categories);
       setCategoriesError(result.error);
-      if (result.categories.length > 0) {
+      if (!initialProduct && result.categories.length > 0) {
         setCategoryId(result.categories[0].id);
       }
       setIsLoadingCategories(false);
@@ -144,7 +197,7 @@ export function AddProductForm() {
     return () => {
       active = false;
     };
-  }, [loadCategories]);
+  }, [loadCategories, initialProduct]);
 
   const handleRetryCategories = async () => {
     setIsLoadingCategories(true);
@@ -177,23 +230,45 @@ export function AddProductForm() {
     setError(null);
   };
 
-  const handleImageUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    if (files.length === 0) return;
+  const uploadFiles = async (rawFiles: File[]) => {
+    if (rawFiles.length === 0 || isUploadingImages) return;
 
     const remaining = MAX_IMAGES - images.length;
-    const validFiles = files.slice(0, remaining).filter((file) => {
-      if (!file.type.startsWith("image/")) {
-        setError("Only valid image files (JPEG, PNG, WebP, GIF) are allowed.");
-        return false;
+    if (remaining <= 0) {
+      setError(`You can upload up to ${MAX_IMAGES} images per product.`);
+      return;
+    }
+
+    const allowedExts = /\.(jpe?g|png|webp|avif|gif)$/i;
+    const validFiles: File[] = [];
+    for (const file of rawFiles.slice(0, remaining)) {
+      const isAvifByExt = /\.avif$/i.test(file.name);
+      const isAllowedType =
+        file.type === "image/jpeg" ||
+        file.type === "image/png" ||
+        file.type === "image/webp" ||
+        file.type === "image/avif" ||
+        file.type === "image/gif" ||
+        (!file.type && allowedExts.test(file.name));
+
+      if (!isAllowedType) {
+        setError(
+          "Only valid image files (JPEG, PNG, WebP, AVIF, GIF) are allowed."
+        );
+        continue;
       }
       if (file.size > MAX_IMAGE_SIZE_BYTES) {
         setError("Each image must be 5 MB or less.");
-        return false;
+        continue;
       }
-      return true;
-    });
+
+      // Some browsers leave file.type empty for .avif files
+      if (!file.type && isAvifByExt) {
+        validFiles.push(new File([file], file.name, { type: "image/avif" }));
+      } else {
+        validFiles.push(file);
+      }
+    }
 
     if (validFiles.length === 0) return;
 
@@ -220,6 +295,43 @@ export function AddProductForm() {
     } finally {
       setIsUploadingImages(false);
     }
+  };
+
+  const handleImageUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    await uploadFiles(files);
+  };
+
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isUploadingImages && images.length < MAX_IMAGES) {
+      setIsDraggingImages(true);
+    }
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isDraggingImages && !isUploadingImages && images.length < MAX_IMAGES) {
+      setIsDraggingImages(true);
+    }
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDraggingImages(false);
+  };
+
+  const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDraggingImages(false);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    await uploadFiles(files);
   };
 
   const toggleVariantOption = (attrKey: string, value: string) => {
@@ -251,6 +363,7 @@ export function AddProductForm() {
     setVariantDrafts((prev) => ({
       ...prev,
       [key]: {
+        id: prev[key]?.id,
         price: prev[key]?.price ?? "",
         salePrice: prev[key]?.salePrice ?? "",
         stock: prev[key]?.stock ?? "10",
@@ -267,6 +380,7 @@ export function AddProductForm() {
       for (const combo of combinations) {
         const key = buildVariantKey(combo);
         next[key] = {
+          id: prev[key]?.id,
           price: bulkPrice.trim() ? bulkPrice : prev[key]?.price ?? "",
           salePrice: prev[key]?.salePrice ?? "",
           stock: bulkStock.trim() ? bulkStock : prev[key]?.stock ?? "10",
@@ -315,11 +429,6 @@ export function AddProductForm() {
     };
   }, [hasVariants, singlePrice, singleSalePrice, singleStock, combinations, variantDrafts]);
 
-  const netEstimate = Math.max(
-    0,
-    Math.round(summaryStats.minPrice * (1 - COMMISSION_RATE))
-  );
-
   const handleSubmit = async (submitStatus: SellerProductStatus) => {
     if (isSubmitting || isUploadingImages) return;
     setError(null);
@@ -335,6 +444,7 @@ export function AddProductForm() {
     }
 
     let builtVariants: {
+      id?: string;
       attrs: Record<string, string>;
       price: number;
       salePrice?: number | null;
@@ -355,6 +465,7 @@ export function AddProductForm() {
         const draft = variantDrafts[key];
         const parsedSale = Number.parseFloat(draft?.salePrice ?? "0");
         return {
+          ...(draft?.id ? { id: draft.id } : {}),
           attrs: combo,
           price: Number.parseFloat(draft?.price ?? "0") || 0,
           salePrice: parsedSale > 0 ? parsedSale : null,
@@ -389,6 +500,7 @@ export function AddProductForm() {
       }
       builtVariants = [
         {
+          ...(initialSingleVariant?.id ? { id: initialSingleVariant.id } : {}),
           attrs: {},
           price: priceNum,
           salePrice: saleNum,
@@ -400,7 +512,7 @@ export function AddProductForm() {
 
     setIsSubmitting(true);
     try {
-      await addProduct({
+      const payload = {
         title: title.trim(),
         brand: brand.trim() || undefined,
         categoryId: activeCategory.id,
@@ -410,8 +522,16 @@ export function AddProductForm() {
         hasVariants,
         variantOptions: hasVariants ? selectedOptions : {},
         variants: builtVariants,
-        status: submitStatus === "Active" ? "ACTIVE" : "DRAFT",
-      });
+        status: (submitStatus === "Active" ? "ACTIVE" : "DRAFT") as
+          | "ACTIVE"
+          | "DRAFT",
+      };
+
+      if (isEditMode && initialProduct) {
+        await updateProduct(initialProduct.id, payload);
+      } else {
+        await addProduct(payload);
+      }
 
       router.push("/products");
     } catch (err) {
@@ -437,7 +557,7 @@ export function AddProductForm() {
             <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </Link>
           <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.02em] text-primary sm:text-[28px]">
-            Add Product
+            {isEditMode ? "Edit Product" : "Add Product"}
           </h1>
         </div>
 
@@ -464,9 +584,11 @@ export function AddProductForm() {
             <span>
               {isSubmitting
                 ? "Saving..."
-                : status === "Active"
-                  ? "Publish Product"
-                  : "Save Product"}
+                : isEditMode
+                  ? "Save Changes"
+                  : status === "Active"
+                    ? "Publish Product"
+                    : "Save Product"}
             </span>
           </button>
         </div>
@@ -560,62 +682,91 @@ export function AddProductForm() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
+              accept="image/jpeg,image/png,image/webp,image/avif,image/gif,.avif"
               multiple
               onChange={(e) => void handleImageUpload(e)}
               className="sr-only"
             />
 
-            <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-              {images.map((img, idx) => (
-                <div
-                  key={`${img.url}-${idx}`}
-                  className="group relative aspect-square overflow-hidden border border-border bg-surface-subtle"
-                >
-                  <Image
-                    src={img.url}
-                    alt={`Product image ${idx + 1}`}
-                    fill
-                    unoptimized
-                    sizes="120px"
-                    className="object-cover"
-                  />
-                  {idx === 0 && (
-                    <span className="absolute left-0 top-0 bg-primary px-1.5 py-0.5 text-[10px] font-semibold uppercase text-on-primary">
-                      Main
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setImages((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    aria-label={`Remove image ${idx + 1}`}
-                    className="absolute right-1 top-1 flex h-6 w-6 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface hover:text-error"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+            {/* Drag & Drop Upload Zone */}
+            {images.length < MAX_IMAGES && (
+              <div
+                role="button"
+                tabIndex={0}
+                onDragEnter={handleDragEnter}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={(e) => void handleDrop(e)}
+                onClick={() => {
+                  if (!isUploadingImages) fileInputRef.current?.click();
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    (e.key === "Enter" || e.key === " ") &&
+                    !isUploadingImages
+                  ) {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-2 border border-dashed px-4 py-6 text-center transition-colors ${
+                  isDraggingImages
+                    ? "border-primary bg-accent-container/30 text-primary"
+                    : "border-border-strong bg-surface-subtle/50 text-on-surface-muted hover:border-primary hover:text-primary"
+                } ${isUploadingImages ? "pointer-events-none opacity-65" : ""}`}
+              >
+                {isUploadingImages ? (
+                  <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
+                ) : (
+                  <Upload className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+                )}
+                <div className="text-[13px] font-medium text-primary">
+                  {isUploadingImages
+                    ? "Uploading images..."
+                    : isDraggingImages
+                      ? "Drop images here"
+                      : "Drag & drop multiple images here, or click to browse"}
                 </div>
-              ))}
+                <p className="text-[12px] text-on-surface-muted">
+                  JPEG, PNG, WebP, AVIF, GIF · Max 5 MB each · Up to {MAX_IMAGES} images
+                </p>
+              </div>
+            )}
 
-              {images.length < MAX_IMAGES && (
-                <button
-                  type="button"
-                  disabled={isUploadingImages}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 border border-dashed border-border-strong bg-surface-subtle/50 text-on-surface-muted transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {isUploadingImages ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  )}
-                  <span className="text-[11px] font-semibold">
-                    {isUploadingImages ? "Uploading..." : "Upload"}
-                  </span>
-                </button>
-              )}
-            </div>
+            {images.length > 0 && (
+              <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+                {images.map((img, idx) => (
+                  <div
+                    key={`${img.url}-${idx}`}
+                    className="group relative aspect-square overflow-hidden border border-border bg-surface-subtle"
+                  >
+                    <Image
+                      src={img.url}
+                      alt={`Product image ${idx + 1}`}
+                      fill
+                      unoptimized
+                      sizes="120px"
+                      className="object-cover"
+                    />
+                    {idx === 0 && (
+                      <span className="absolute left-0 top-0 bg-primary px-1.5 py-0.5 text-[10px] font-semibold uppercase text-on-primary">
+                        Main
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setImages((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      aria-label={`Remove image ${idx + 1}`}
+                      className="absolute right-1 top-1 flex h-6 w-6 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface hover:text-error"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* 3. Category & Dynamic Specifications */}
@@ -1069,24 +1220,12 @@ export function AddProductForm() {
                   {summaryStats.totalStock}
                 </dd>
               </div>
-              <div className="flex justify-between gap-2 py-2">
+              <div className="flex justify-between gap-2 pt-2">
                 <dt className="text-on-surface-muted">Price Range</dt>
                 <dd className="font-semibold text-primary">
                   {summaryStats.minPrice === summaryStats.maxPrice
                     ? formatTaka(summaryStats.minPrice)
                     : `${formatTaka(summaryStats.minPrice)} – ${formatTaka(summaryStats.maxPrice)}`}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2 py-2">
-                <dt className="text-on-surface-muted">Fee (5%)</dt>
-                <dd className="font-medium text-on-surface-muted">
-                  -{formatTaka(summaryStats.minPrice * COMMISSION_RATE)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2 pt-3">
-                <dt className="font-semibold text-primary">Est. Net</dt>
-                <dd className="text-[15px] font-semibold text-success-text">
-                  {formatTaka(netEstimate)}
                 </dd>
               </div>
             </dl>

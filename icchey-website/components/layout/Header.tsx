@@ -2,6 +2,7 @@ import Link from "next/link";
 import { HeaderAuthLink } from "@/components/auth/HeaderAuthLink";
 import { CartBadgeLink } from "@/components/cart/CartBadgeLink";
 import { NavbarSearch } from "@/components/layout/NavbarSearch";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WishlistBadgeLink } from "@/components/wishlist/WishlistBadgeLink";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Container } from "@/components/ui/Container";
@@ -26,6 +27,8 @@ export function Header() {
               Become a Seller
             </Link>
             <HeaderAuthLink />
+
+            <NotificationBell />
 
             <WishlistBadgeLink />
 

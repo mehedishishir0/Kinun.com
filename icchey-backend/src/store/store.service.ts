@@ -4,15 +4,23 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { ProductStatus, Role, StoreStatus, type Store } from "@prisma/client";
+import {
+  NotificationType,
+  ProductStatus,
+  Role,
+  StoreStatus,
+  type Store,
+} from "@prisma/client";
 import { generateUniqueStoreSlug } from "../common/utils/slug.util";
 import { MailService } from "../mail/mail.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   type UploadedImageFile,
   UploadService,
 } from "../upload/upload.service";
 import type { UpdateSellerStatusDto } from "./dto/update-seller-status.dto";
+import type { UpdateStoreOfficialDto } from "./dto/update-store-official.dto";
 import type { UpsertStoreDto } from "./dto/upsert-store.dto";
 
 export interface SafeStore {
@@ -34,6 +42,8 @@ export interface SafeStore {
   suspendedAt: Date | null;
   isPaused: boolean;
   pausedAt: Date | null;
+  isOfficial: boolean;
+  commissionRate: number | null;
   rating: number;
   reviewCount: number;
   createdAt: Date;
@@ -55,7 +65,22 @@ export interface PublicStore {
   reviewCount: number;
   productCount: number;
   verified: boolean;
+  isOfficial: boolean;
   createdAt: Date;
+}
+
+export interface PublicShowcaseStore {
+  id: string;
+  name: string;
+  slug: string;
+  tagline: string | null;
+  logoUrl: string | null;
+  coverUrl: string | null;
+  rating: number;
+  reviewCount: number;
+  productCount: number;
+  totalSold: number;
+  isOfficial: boolean;
 }
 
 export interface AdminSellerItem {
@@ -80,6 +105,8 @@ export interface AdminSellerItem {
   approvedAt: Date | null;
   suspendedAt: Date | null;
   isPaused: boolean;
+  isOfficial: boolean;
+  commissionRate: number | null;
   rating: number;
   reviewCount: number;
   productCount: number;
@@ -91,7 +118,8 @@ export class StoreService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploadService: UploadService,
-    private readonly mailService: MailService
+    private readonly mailService: MailService,
+    private readonly notifications: NotificationsService
   ) {}
 
   async getMyStore(userId: string): Promise<SafeStore> {
@@ -445,7 +473,95 @@ export class StoreService {
           reason,
         })
         .catch(() => undefined);
+
+      const statusLabel =
+        nextStatus === StoreStatus.APPROVED
+          ? "approved"
+          : nextStatus === StoreStatus.REJECTED
+            ? "rejected"
+            : "suspended";
+      this.notifications.notifyUser({
+        userId: updated.userId,
+        type: NotificationType.STORE,
+        title: `Your store "${updated.name}" was ${statusLabel}`,
+        body: reason ?? undefined,
+        href: "/profile",
+      });
     }
+
+    return this.toAdminSellerItem(updated);
+  }
+
+  async updateSellerOfficial(
+    storeId: string,
+    dto: UpdateStoreOfficialDto
+  ): Promise<AdminSellerItem> {
+    const existing = await this.prisma.store.findUnique({
+      where: { id: storeId },
+    });
+    if (!existing) {
+      throw new NotFoundException("Seller store not found.");
+    }
+
+    const nextIsOfficial = Boolean(dto.isOfficial);
+    const nextCommissionRate = nextIsOfficial
+      ? 0
+      : dto.commissionRate === undefined
+        ? null
+        : dto.commissionRate;
+
+    const updated = await this.prisma.store.update({
+      where: { id: existing.id },
+      data: {
+        isOfficial: nextIsOfficial,
+        commissionRate: nextCommissionRate,
+        ...(nextIsOfficial && existing.status !== StoreStatus.APPROVED
+          ? {
+              status: StoreStatus.APPROVED,
+              rejectionReason: null,
+              approvedAt: existing.approvedAt ?? new Date(),
+              suspendedAt: null,
+              isPaused: false,
+              pausedAt: null,
+            }
+          : {}),
+      },
+      include: {
+        user: {
+          select: {
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            isVerified: true,
+            createdAt: true,
+          },
+        },
+        _count: { select: { products: true } },
+        products: {
+          orderBy: { soldCount: "desc" },
+          take: 5,
+          select: {
+            id: true,
+            title: true,
+            soldCount: true,
+            variants: { select: { stock: true } },
+          },
+        },
+      },
+    });
+
+    this.notifications.notifyUser({
+      userId: updated.userId,
+      type: NotificationType.STORE,
+      title: nextIsOfficial
+        ? `"${updated.name}" is now an Icchey Official Store`
+        : `Official status removed from "${updated.name}"`,
+      body: nextIsOfficial
+        ? "0% commission, free unlimited subscriptions, and instant live Hero Ads are now active."
+        : "Standard marketplace fees and subscription rules now apply.",
+      href: "/profile",
+    });
 
     return this.toAdminSellerItem(updated);
   }
@@ -503,6 +619,8 @@ export class StoreService {
       approvedAt: store.approvedAt,
       suspendedAt: store.suspendedAt,
       isPaused: store.isPaused,
+      isOfficial: store.isOfficial,
+      commissionRate: store.commissionRate,
       rating: store.rating,
       reviewCount: store.reviewCount,
       productCount: store._count.products,
@@ -513,6 +631,105 @@ export class StoreService {
         stock: p.variants.reduce((sum, v) => sum + v.stock, 0),
       })),
     };
+  }
+
+  async getPublicStoreShowcase(): Promise<{
+    officialStores: PublicShowcaseStore[];
+    bestSellerStores: PublicShowcaseStore[];
+  }> {
+    const [stores, productStats] = await Promise.all([
+      this.prisma.store.findMany({
+        where: {
+          status: StoreStatus.APPROVED,
+          isPaused: false,
+        },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          tagline: true,
+          logoUrl: true,
+          coverUrl: true,
+          rating: true,
+          reviewCount: true,
+          isOfficial: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.product.groupBy({
+        by: ["storeId"],
+        where: { status: ProductStatus.ACTIVE },
+        _count: { id: true },
+        _sum: { soldCount: true },
+      }),
+    ]);
+
+    const statsMap = new Map(
+      productStats.map((stat) => [
+        stat.storeId,
+        {
+          productCount: stat._count.id,
+          totalSold: stat._sum.soldCount ?? 0,
+        },
+      ])
+    );
+
+    const mapped = stores.map((store) => {
+      const stats = statsMap.get(store.id);
+      return {
+        id: store.id,
+        name: store.name,
+        slug: store.slug,
+        tagline: store.tagline,
+        logoUrl: store.logoUrl,
+        coverUrl: store.coverUrl,
+        rating: store.rating,
+        reviewCount: store.reviewCount,
+        productCount: stats?.productCount ?? 0,
+        totalSold: stats?.totalSold ?? 0,
+        isOfficial: store.isOfficial,
+        createdAt: store.createdAt,
+      };
+    });
+
+    const sortByRank = (
+      a: (typeof mapped)[number],
+      b: (typeof mapped)[number]
+    ) =>
+      b.totalSold - a.totalSold ||
+      b.rating - a.rating ||
+      b.productCount - a.productCount ||
+      a.createdAt.getTime() - b.createdAt.getTime();
+
+    const stripMeta = (
+      store: (typeof mapped)[number]
+    ): PublicShowcaseStore => ({
+      id: store.id,
+      name: store.name,
+      slug: store.slug,
+      tagline: store.tagline,
+      logoUrl: store.logoUrl,
+      coverUrl: store.coverUrl,
+      rating: store.rating,
+      reviewCount: store.reviewCount,
+      productCount: store.productCount,
+      totalSold: store.totalSold,
+      isOfficial: store.isOfficial,
+    });
+
+    const officialStores = mapped
+      .filter((s) => s.isOfficial)
+      .sort(sortByRank)
+      .slice(0, 8)
+      .map(stripMeta);
+
+    const bestSellerStores = mapped
+      .filter((s) => !s.isOfficial && s.productCount > 0)
+      .sort(sortByRank)
+      .slice(0, 6)
+      .map(stripMeta);
+
+    return { officialStores, bestSellerStores };
   }
 
   async getPublicStoreBySlug(slug: string): Promise<PublicStore> {
@@ -545,6 +762,7 @@ export class StoreService {
       reviewCount: store.reviewCount,
       productCount: store._count.products,
       verified: store.status === StoreStatus.APPROVED,
+      isOfficial: store.isOfficial,
       createdAt: store.createdAt,
     };
   }
@@ -602,6 +820,8 @@ export class StoreService {
       suspendedAt: store.suspendedAt,
       isPaused: store.isPaused,
       pausedAt: store.pausedAt,
+      isOfficial: store.isOfficial,
+      commissionRate: store.commissionRate,
       rating: store.rating,
       reviewCount: store.reviewCount,
       createdAt: store.createdAt,

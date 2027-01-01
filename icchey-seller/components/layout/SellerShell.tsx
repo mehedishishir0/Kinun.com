@@ -22,6 +22,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useSellerAuth } from "@/components/auth/SellerAuthContext";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const SELLER_NAV = [
@@ -154,7 +155,9 @@ export function SellerShell({ children }: { children: ReactNode }) {
   const pageTitle =
     pathname === "/products/new"
       ? "Add Product"
-      : activeNav?.label ?? "Seller Dashboard";
+      : pathname.startsWith("/products/") && pathname.endsWith("/edit")
+        ? "Edit Product"
+        : activeNav?.label ?? "Seller Dashboard";
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -217,17 +220,20 @@ export function SellerShell({ children }: { children: ReactNode }) {
             </span>
           </div>
 
-          <Link
-            href="/profile"
-            className="flex items-center gap-2.5 transition-opacity hover:opacity-85"
-          >
-            <span className="flex h-9 w-9 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">
-              {initials}
-            </span>
-            <span className="hidden text-[13px] font-medium text-primary sm:inline">
-              {fullName}
-            </span>
-          </Link>
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <Link
+              href="/profile"
+              className="flex items-center gap-2.5 transition-opacity hover:opacity-85"
+            >
+              <span className="flex h-9 w-9 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">
+                {initials}
+              </span>
+              <span className="hidden text-[13px] font-medium text-primary sm:inline">
+                {fullName}
+              </span>
+            </Link>
+          </div>
         </header>
 
         <main className="flex-1 px-4 py-5 sm:px-5 md:py-6 lg:px-6">

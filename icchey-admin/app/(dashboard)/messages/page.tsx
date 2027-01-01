@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { AdminMessagesClient } from "@/components/messages/AdminMessagesClient";
 
 export const metadata: Metadata = {
-  title: "Messages — Kinun Admin",
+  title: "Messages — Icchey Admin",
 };
 
 export default function AdminMessagesPage() {

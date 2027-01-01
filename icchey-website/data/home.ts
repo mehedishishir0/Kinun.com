@@ -25,7 +25,7 @@ export const NAV_CATEGORIES: NavLinkItem[] = [
   { label: "Fashion", href: "#categories" },
   { label: "Home & Living", href: "#categories" },
   { label: "Beauty", href: "#categories" },
-  { label: "Official Stores", href: "#popular-brands" },
+  { label: "Official Stores", href: "#official-stores" },
 ];
 
 export const HERO_SLIDES: HeroSlide[] = [
@@ -479,7 +479,7 @@ export const FOOTER_COLUMNS: FooterColumn[] = [
       { label: "About Us", href: "#about" },
       { label: "Contact Us", href: "#contact" },
       { label: "Seller Registration", href: "#seller-registration" },
-      { label: "Official Stores", href: "#popular-brands" },
+      { label: "Official Stores", href: "#official-stores" },
     ],
   },
   {

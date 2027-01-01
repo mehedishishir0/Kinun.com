@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
+  NotificationType,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
@@ -14,7 +15,9 @@ import {
 } from "@prisma/client";
 import { AddressesService } from "../addresses/addresses.service";
 import { BkashService } from "../ads/bkash.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { SettingsService } from "../settings/settings.service";
 import type { PlaceOrderDto } from "./dto/order.dto";
 
 export interface SafeOrderItem {
@@ -45,6 +48,8 @@ export interface SafeOrder {
   voucherDiscount: number;
   deliveryFee: number;
   totalAmount: number;
+  advancePaidAmount: number;
+  dueAmount: number;
   promoCode: string | null;
   customerName: string;
   customerPhone: string;
@@ -63,6 +68,9 @@ export interface OrderBkashExecuteResult {
   groupCode: string;
   bkashTrxId?: string | null;
   totalAmount?: number;
+  advancePaidAmount?: number;
+  dueAmount?: number;
+  paymentMethod?: PaymentMethod;
 }
 
 function asStringRecord(value: Prisma.JsonValue): Record<string, string> {
@@ -94,11 +102,43 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly addressesService: AddressesService,
     private readonly bkashService: BkashService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly notifications: NotificationsService,
+    private readonly settingsService: SettingsService
   ) {}
 
+  private notifyNewOrders(
+    customerId: string,
+    groupCode: string,
+    orders: { orderNumber: string; totalAmount: number; store: { userId: string; name: string } }[],
+    paymentLabel: string
+  ): void {
+    this.notifications.notifyUser({
+      userId: customerId,
+      type: NotificationType.ORDER,
+      title: `Order ${groupCode} confirmed (${paymentLabel})`,
+      body: `${orders.length} store order(s) placed successfully.`,
+      href: "/account/orders",
+    });
+    for (const order of orders) {
+      this.notifications.notifyUser({
+        userId: order.store.userId,
+        type: NotificationType.ORDER,
+        title: `New order #${order.orderNumber} (${paymentLabel})`,
+        body: `Total: ৳${order.totalAmount.toLocaleString("en-IN")}`,
+        href: "/orders",
+      });
+    }
+    this.notifications.notifyAdmins({
+      type: NotificationType.ORDER,
+      title: `New order ${groupCode} (${paymentLabel})`,
+      body: `${orders.length} store order(s) placed.`,
+      href: "/orders",
+    });
+  }
+
   private readonly orderInclude = {
-    store: { select: { name: true } },
+    store: { select: { name: true, userId: true } },
     orderGroup: { select: { groupCode: true } },
     items: true,
   } as const;
@@ -116,6 +156,7 @@ export class OrdersService {
     voucherDiscount: number;
     deliveryFee: number;
     totalAmount: number;
+    advancePaidAmount: number;
     promoCode: string | null;
     customerName: string;
     customerPhone: string;
@@ -160,6 +201,14 @@ export class OrdersService {
       voucherDiscount: row.voucherDiscount,
       deliveryFee: row.deliveryFee,
       totalAmount: row.totalAmount,
+      advancePaidAmount: row.advancePaidAmount,
+      dueAmount:
+        row.paymentStatus === PaymentStatus.PAID ||
+        row.status === OrderStatus.CANCELLED ||
+        row.paymentStatus === PaymentStatus.FAILED ||
+        row.paymentStatus === PaymentStatus.CANCELLED
+          ? 0
+          : Math.max(0, row.totalAmount - row.advancePaidAmount),
       promoCode: row.promoCode,
       customerName: row.customerName,
       customerPhone: row.customerPhone,
@@ -303,6 +352,12 @@ export class OrdersService {
     const groupCode = makeCode("ICC");
     const paymentMethod: PaymentMethod =
       dto.paymentMethod === "BKASH" ? PaymentMethod.BKASH : PaymentMethod.COD;
+    const settings = await this.settingsService.getPlatformSettings();
+    const needsCodAdvance =
+      paymentMethod === PaymentMethod.COD &&
+      settings.requireCodDeliveryAdvance &&
+      preview.shippingFee > 0;
+    const requiresBkash = paymentMethod === PaymentMethod.BKASH || needsCodAdvance;
 
     const createdGroup = await this.prisma.$transaction(async (tx) => {
       const group = await tx.orderGroup.create({
@@ -391,7 +446,7 @@ export class OrdersService {
         createdOrders.push(order);
       }
 
-      if (paymentMethod === PaymentMethod.COD) {
+      if (!requiresBkash) {
         await this.finalizeOrderInventoryAndCart(tx, {
           userId,
           cartItems: preview.items.map((item) => ({
@@ -407,8 +462,18 @@ export class OrdersService {
       return { group, orders: createdOrders };
     });
 
-    // COD completes immediately
-    if (paymentMethod === PaymentMethod.COD) {
+    // Direct COD completes immediately when advance delivery fee is not required
+    if (!requiresBkash) {
+      this.notifyNewOrders(
+        userId,
+        createdGroup.group.groupCode,
+        createdGroup.orders.map((o) => ({
+          orderNumber: o.orderNumber,
+          totalAmount: o.totalAmount,
+          store: { userId: o.store.userId, name: o.store.name },
+        })),
+        "COD"
+      );
       return {
         outcome: "success",
         paymentMethod: "COD",
@@ -418,10 +483,13 @@ export class OrdersService {
       };
     }
 
-    // bKash payment initiation
+    // bKash payment initiation (full total for BKASH, delivery fee only for COD advance)
+    const chargeAmount = needsCodAdvance
+      ? createdGroup.group.deliveryFee
+      : createdGroup.group.totalAmount;
     try {
       const bkashRes = await this.bkashService.createPayment({
-        amount: createdGroup.group.totalAmount,
+        amount: chargeAmount,
         invoiceNumber: createdGroup.group.groupCode,
         payerReference: address.phone || userId,
         callbackUrl: this.getOrderCallbackUrl(),
@@ -437,7 +505,12 @@ export class OrdersService {
 
       return {
         outcome: "redirect",
-        paymentMethod: "BKASH",
+        paymentMethod,
+        requiresCodAdvance: needsCodAdvance,
+        chargeAmount,
+        dueOnDelivery: needsCodAdvance
+          ? Math.max(0, createdGroup.group.totalAmount - chargeAmount)
+          : 0,
         groupCode: createdGroup.group.groupCode,
         paymentID: bkashRes.paymentID,
         bkashURL: bkashRes.bkashURL,
@@ -501,13 +574,22 @@ export class OrdersService {
       throw new NotFoundException("Order payment session not found.");
     }
 
-    if (group.paymentStatus === PaymentStatus.PAID) {
+    if (
+      group.paymentStatus === PaymentStatus.PAID ||
+      group.paymentStatus === PaymentStatus.PARTIAL
+    ) {
       return {
         outcome: "success",
-        message: "Order payment completed successfully.",
+        message:
+          group.paymentStatus === PaymentStatus.PARTIAL
+            ? "Delivery charge paid via bKash. Remaining balance is due on delivery."
+            : "Order payment completed successfully.",
         groupCode: group.groupCode,
         bkashTrxId: group.bkashTrxId,
         totalAmount: group.totalAmount,
+        advancePaidAmount: group.advancePaidAmount,
+        dueAmount: Math.max(0, group.totalAmount - group.advancePaidAmount),
+        paymentMethod: group.paymentMethod,
       };
     }
 
@@ -572,9 +654,11 @@ export class OrdersService {
       }
     }
 
+    const isCodAdvance = group.paymentMethod === PaymentMethod.COD;
+    const expectedAmount = isCodAdvance ? group.deliveryFee : group.totalAmount;
     const amountMatches =
       paidAmountRaw === undefined ||
-      Math.abs(Number(paidAmountRaw) - group.totalAmount) < 0.01;
+      Math.abs(Number(paidAmountRaw) - expectedAmount) < 0.01;
     const currencyMatches =
       !paidCurrency || paidCurrency.toUpperCase() === "BDT";
 
@@ -588,11 +672,16 @@ export class OrdersService {
         return {
           outcome: "failed",
           message:
-            "Paid amount did not match order total. Please contact support with your TrxID.",
+            "Paid amount did not match required payment. Please contact support with your TrxID.",
           groupCode: group.groupCode,
           bkashTrxId: trxID,
         };
       }
+
+      const nextPaymentStatus = isCodAdvance
+        ? PaymentStatus.PARTIAL
+        : PaymentStatus.PAID;
+      const advancePaid = isCodAdvance ? group.deliveryFee : 0;
 
       const finalized = await this.prisma.$transaction(async (tx) => {
         const updated = await tx.orderGroup.updateMany({
@@ -603,7 +692,8 @@ export class OrdersService {
             },
           },
           data: {
-            paymentStatus: PaymentStatus.PAID,
+            paymentStatus: nextPaymentStatus,
+            advancePaidAmount: advancePaid,
             bkashTrxId: trxID,
             payerMsisdn: payerMsisdn ?? null,
             bkashRawStatus: transactionStatus,
@@ -614,14 +704,28 @@ export class OrdersService {
           return false;
         }
 
-        await tx.order.updateMany({
-          where: { orderGroupId: group.id },
-          data: {
-            paymentStatus: PaymentStatus.PAID,
-            bkashTrxId: trxID,
-            status: OrderStatus.PENDING,
-          },
-        });
+        if (isCodAdvance) {
+          for (const subOrder of group.orders) {
+            await tx.order.update({
+              where: { id: subOrder.id },
+              data: {
+                paymentStatus: PaymentStatus.PARTIAL,
+                advancePaidAmount: subOrder.deliveryFee,
+                bkashTrxId: trxID,
+                status: OrderStatus.PENDING,
+              },
+            });
+          }
+        } else {
+          await tx.order.updateMany({
+            where: { orderGroupId: group.id },
+            data: {
+              paymentStatus: PaymentStatus.PAID,
+              bkashTrxId: trxID,
+              status: OrderStatus.PENDING,
+            },
+          });
+        }
 
         const matchingCartItems = await tx.cartItem.findMany({
           where: { userId, selected: true },
@@ -648,15 +752,39 @@ export class OrdersService {
       });
 
       this.logger.log(
-        `Order ${group.groupCode} bKash PAID (${trxID}), finalized=${finalized}`
+        `Order ${group.groupCode} bKash ${nextPaymentStatus} (${trxID}), finalized=${finalized}`
       );
+
+      if (finalized) {
+        const paidOrders = await this.prisma.order.findMany({
+          where: { orderGroupId: group.id },
+          select: {
+            orderNumber: true,
+            totalAmount: true,
+            store: { select: { userId: true, name: true } },
+          },
+        });
+        this.notifyNewOrders(
+          userId,
+          group.groupCode,
+          paidOrders,
+          isCodAdvance ? "COD · Delivery Paid" : "bKash"
+        );
+      }
 
       return {
         outcome: "success",
-        message: "Order confirmed and paid via bKash.",
+        message: isCodAdvance
+          ? "Delivery charge paid via bKash. Pay remaining balance on delivery."
+          : "Order confirmed and paid via bKash.",
         groupCode: group.groupCode,
         bkashTrxId: trxID,
         totalAmount: group.totalAmount,
+        advancePaidAmount: advancePaid,
+        dueAmount: isCodAdvance
+          ? Math.max(0, group.totalAmount - advancePaid)
+          : 0,
+        paymentMethod: group.paymentMethod,
       };
     }
 
@@ -722,6 +850,11 @@ export class OrdersService {
         discountAmount: group.discountAmount,
         deliveryFee: group.deliveryFee,
         totalAmount: group.totalAmount,
+        advancePaidAmount: group.advancePaidAmount,
+        dueAmount:
+          group.paymentStatus === PaymentStatus.PAID
+            ? 0
+            : Math.max(0, group.totalAmount - group.advancePaidAmount),
         promoCode: group.promoCode,
         recipient: group.recipient,
         phone: group.phone,
@@ -742,8 +875,13 @@ export class OrdersService {
       where: {
         userId,
         OR: [
-          { paymentMethod: PaymentMethod.COD },
-          { paymentStatus: PaymentStatus.PAID },
+          {
+            paymentMethod: PaymentMethod.COD,
+            orderGroup: { bkashPaymentId: null },
+          },
+          {
+            paymentStatus: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] },
+          },
         ],
       },
       include: this.orderInclude,
@@ -763,8 +901,13 @@ export class OrdersService {
       where: {
         storeId: store.id,
         OR: [
-          { paymentMethod: PaymentMethod.COD },
-          { paymentStatus: PaymentStatus.PAID },
+          {
+            paymentMethod: PaymentMethod.COD,
+            orderGroup: { bkashPaymentId: null },
+          },
+          {
+            paymentStatus: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] },
+          },
         ],
       },
       include: this.orderInclude,
@@ -815,6 +958,26 @@ export class OrdersService {
       },
       include: this.orderInclude,
     });
+
+    const statusLabel = nextStatus
+      .toLowerCase()
+      .split("_")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+    this.notifications.notifyUser({
+      userId: updated.userId,
+      type: NotificationType.ORDER,
+      title: `Order #${updated.orderNumber} is now ${statusLabel}`,
+      body: `Updated by ${store.name}.`,
+      href: "/account/orders",
+    });
+    this.notifications.notifyAdmins({
+      type: NotificationType.ORDER,
+      title: `Order #${updated.orderNumber} updated to ${statusLabel}`,
+      body: `Updated by seller: ${store.name}.`,
+      href: "/orders",
+    });
+
     return this.mapOrder(updated);
   }
 
@@ -824,8 +987,13 @@ export class OrdersService {
     const rows = await this.prisma.order.findMany({
       where: {
         OR: [
-          { paymentMethod: PaymentMethod.COD },
-          { paymentStatus: PaymentStatus.PAID },
+          {
+            paymentMethod: PaymentMethod.COD,
+            orderGroup: { bkashPaymentId: null },
+          },
+          {
+            paymentStatus: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] },
+          },
         ],
       },
       include: this.orderInclude,
@@ -855,6 +1023,26 @@ export class OrdersService {
           : {}),
       },
       include: this.orderInclude,
+    });
+
+    const statusLabel = nextStatus
+      .toLowerCase()
+      .split("_")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+    this.notifications.notifyUser({
+      userId: updated.userId,
+      type: NotificationType.ORDER,
+      title: `Order #${updated.orderNumber} is now ${statusLabel}`,
+      body: "Updated by Icchey Admin.",
+      href: "/account/orders",
+    });
+    this.notifications.notifyUser({
+      userId: updated.store.userId,
+      type: NotificationType.ORDER,
+      title: `Admin updated order #${updated.orderNumber} to ${statusLabel}`,
+      body: "This order status was modified by Icchey Admin.",
+      href: "/orders",
     });
 
     return this.mapOrder(updated);

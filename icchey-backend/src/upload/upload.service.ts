@@ -41,6 +41,7 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
+  "image/avif",
   "image/gif",
 ]);
 
@@ -69,6 +70,17 @@ function hasValidImageMagicBytes(buffer: Buffer, mimetype: string): boolean {
     return (
       buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
       buffer.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  if (mimetype === "image/avif") {
+    const boxType = buffer.subarray(4, 8).toString("ascii");
+    const majorBrand = buffer.subarray(8, 12).toString("ascii");
+    return (
+      boxType === "ftyp" &&
+      (majorBrand === "avif" ||
+        majorBrand === "avis" ||
+        majorBrand === "mif1" ||
+        majorBrand === "msf1")
     );
   }
   return false;
@@ -107,7 +119,7 @@ export class UploadService {
 
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
       throw new BadRequestException(
-        "Only JPEG, PNG, WebP, and GIF images are allowed."
+        "Only JPEG, PNG, WebP, AVIF, and GIF images are allowed."
       );
     }
 

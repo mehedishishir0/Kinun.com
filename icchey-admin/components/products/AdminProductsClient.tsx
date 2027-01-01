@@ -12,6 +12,7 @@ import {
   Mail,
   MapPin,
   Package,
+  Pencil,
   Phone,
   Search,
   Star,
@@ -19,6 +20,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { AdminEditProductModal } from "@/components/products/AdminEditProductModal";
 import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
 import type {
@@ -119,8 +121,11 @@ export function AdminProductsClient() {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
 
-  // View Modal
+  // View & Edit Modals
   const [selectedProduct, setSelectedProduct] = useState<AdminProduct | null>(
+    null
+  );
+  const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(
     null
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -358,7 +363,7 @@ export function AdminProductsClient() {
                 <th className="px-5 py-3.5">Stock</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5">Added</th>
-                <th className="px-5 py-3.5 text-right">View</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -490,15 +495,26 @@ export function AdminProductsClient() {
                       </td>
 
                       <td className="px-5 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openDetailModal(product)}
-                          aria-label={`View ${product.title}`}
-                          title="View full details"
-                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary transition-colors hover:border-primary hover:bg-primary hover:text-on-primary"
-                        >
-                          <Eye className="h-4 w-4" strokeWidth={1.75} />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingProduct(product)}
+                            aria-label={`Edit ${product.title}`}
+                            title="Edit product"
+                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-on-surface-muted transition-colors hover:border-primary hover:text-primary"
+                          >
+                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openDetailModal(product)}
+                            aria-label={`View ${product.title}`}
+                            title="View full details"
+                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary transition-colors hover:border-primary hover:bg-primary hover:text-on-primary"
+                          >
+                            <Eye className="h-4 w-4" strokeWidth={1.75} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -948,6 +964,24 @@ export function AdminProductsClient() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Edit Product Modal */}
+      {editingProduct && (
+        <AdminEditProductModal
+          product={editingProduct}
+          categories={categories}
+          onClose={() => setEditingProduct(null)}
+          onSaved={(updated) => {
+            setProducts((prev) =>
+              prev.map((item) => (item.id === updated.id ? updated : item))
+            );
+            setSelectedProduct((prev) =>
+              prev && prev.id === updated.id ? updated : prev
+            );
+            setEditingProduct(null);
+          }}
+        />
       )}
     </div>
   );

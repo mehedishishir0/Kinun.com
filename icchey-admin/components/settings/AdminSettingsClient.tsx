@@ -1,15 +1,20 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Check, Eye, EyeOff, Lock, SlidersHorizontal, X } from "lucide-react";
+import { ApiError, apiRequest } from "@/lib/api";
 
 export function AdminSettingsClient() {
   // Platform Settings
-  const [platformName, setPlatformName] = useState("Kinun.com");
-  const [supportEmail, setSupportEmail] = useState("support@kinun.com");
+  const [platformName, setPlatformName] = useState("Icchey");
+  const [supportEmail, setSupportEmail] = useState("support@icchey.live");
   const [commissionRate, setCommissionRate] = useState("5");
   const [dhakaFee, setDhakaFee] = useState("70");
   const [outsideDhakaFee, setOutsideDhakaFee] = useState("150");
+  const [requireCodDeliveryAdvance, setRequireCodDeliveryAdvance] =
+    useState(false);
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   // Security / Password
   const [currentPassword, setCurrentPassword] = useState("");
@@ -27,13 +32,54 @@ export function AdminSettingsClient() {
     window.setTimeout(() => setToast(null), 2600);
   };
 
-  const handleSavePlatform = (event: FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    let active = true;
+    apiRequest<{
+      settings: { requireCodDeliveryAdvance: boolean };
+    }>("/admin/settings")
+      .then((res) => {
+        if (!active) return;
+        setRequireCodDeliveryAdvance(
+          Boolean(res.settings?.requireCodDeliveryAdvance)
+        );
+      })
+      .catch(() => {
+        // leave default if backend is not yet updated
+      })
+      .finally(() => {
+        if (active) setLoadingSettings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSavePlatform = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!platformName.trim() || !supportEmail.trim()) {
       notify("error", "Platform name and email are required.");
       return;
     }
-    notify("success", "Platform settings saved.");
+    setSavingSettings(true);
+    try {
+      const res = await apiRequest<{
+        settings: { requireCodDeliveryAdvance: boolean };
+      }>("/admin/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ requireCodDeliveryAdvance }),
+      });
+      setRequireCodDeliveryAdvance(
+        Boolean(res.settings?.requireCodDeliveryAdvance)
+      );
+      notify("success", "Platform settings saved.");
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError ? err.message : "Failed to save settings."
+      );
+    } finally {
+      setSavingSettings(false);
+    }
   };
 
   const handleChangePassword = (event: FormEvent<HTMLFormElement>) => {
@@ -166,15 +212,50 @@ export function AdminSettingsClient() {
                 className="h-10 border border-border-strong bg-surface px-3 text-[13px] tabular-nums focus:border-primary focus:outline-none sm:max-w-[calc(50%-0.5rem)]"
               />
             </div>
+
+            <div className="flex items-start justify-between gap-4 border border-border bg-surface-subtle p-4 sm:col-span-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-[13px] font-semibold text-primary">
+                  Require Delivery Charge Before COD
+                </span>
+                <span className="text-[12px] leading-5 text-on-surface-muted">
+                  When ON, customers must pay the delivery charge via bKash
+                  first and pay the remaining product amount on delivery. When
+                  OFF, direct Cash on Delivery is allowed.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={requireCodDeliveryAdvance}
+                aria-label="Require delivery charge before Cash on Delivery"
+                disabled={loadingSettings || savingSettings}
+                onClick={() => setRequireCodDeliveryAdvance((prev) => !prev)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
+                  requireCodDeliveryAdvance
+                    ? "border-primary bg-primary"
+                    : "border-border-strong bg-surface"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transition-transform duration-150 ${
+                    requireCodDeliveryAdvance
+                      ? "translate-x-6 bg-accent"
+                      : "translate-x-1 bg-on-surface-muted"
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           <div className="pt-2">
             <button
               type="submit"
-              className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+              disabled={savingSettings}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 bg-primary px-5 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-60"
             >
               <Check className="h-4 w-4" aria-hidden="true" />
-              <span>Save Changes</span>
+              <span>{savingSettings ? "Saving..." : "Save Changes"}</span>
             </button>
           </div>
         </form>

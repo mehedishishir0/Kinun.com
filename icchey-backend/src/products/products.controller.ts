@@ -121,6 +121,17 @@ export class ProductsController {
     return { product };
   }
 
+  @Patch("admin/products/:id")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async updateAdminProduct(
+    @Param("id") id: string,
+    @Body() dto: UpdateProductDto
+  ) {
+    const product = await this.productsService.updateAdminProduct(id, dto);
+    return { product };
+  }
+
   @Get("products")
   async listPublic(
     @Query("q") q?: string,

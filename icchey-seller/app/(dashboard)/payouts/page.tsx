@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Payouts — Kinun Seller" };
+export const metadata: Metadata = { title: "Payouts — Icchey Seller" };
 
 export default function PayoutsPage() {
   return (

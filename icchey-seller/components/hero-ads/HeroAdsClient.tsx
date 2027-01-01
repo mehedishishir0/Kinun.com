@@ -98,6 +98,7 @@ export function HeroAdsClient() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeSub, setActiveSub] = useState<ActiveSubscription | null>(null);
+  const [isOfficial, setIsOfficial] = useState(false);
   const [ads, setAds] = useState<HeroAdItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
@@ -126,10 +127,12 @@ export function HeroAdsClient() {
     (async () => {
       try {
         const res = await apiRequest<{
+          isOfficial?: boolean;
           activeSubscription: ActiveSubscription | null;
           ads: HeroAdItem[];
         }>("/seller/hero-ads", { method: "GET" });
         if (!active) return;
+        setIsOfficial(Boolean(res.isOfficial));
         setActiveSub(res.activeSubscription);
         setAds(res.ads ?? []);
       } catch (err) {
@@ -263,7 +266,12 @@ export function HeroAdsClient() {
         setPreferredStartDate(getTodayInputValue());
         setImageUrl(null);
         setPublicId(null);
-        notify("success", "Banner submitted for admin review.");
+        notify(
+          "success",
+          isOfficial
+            ? "Hero banner is now live on the homepage!"
+            : "Banner submitted for admin review."
+        );
       }
     } catch (err) {
       notify(
@@ -329,6 +337,14 @@ export function HeroAdsClient() {
             <Loader2 className="h-4 w-4 animate-spin" />
             Checking subscription...
           </span>
+        ) : isOfficial ? (
+          <div className="flex items-center gap-2.5 text-[13px] font-medium text-primary">
+            <Crown className="h-4 w-4 text-accent" aria-hidden="true" />
+            <span>
+              <strong>Icchey Official Store</strong> — Free unlimited Hero Ads
+              (go live immediately, no bKash payment needed).
+            </span>
+          </div>
         ) : activeSub ? (
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2.5">

@@ -4,7 +4,8 @@ import { Container } from "@/components/ui/Container";
 import { OrderFailedClient } from "@/components/checkout/OrderFailedClient";
 
 export const metadata: Metadata = {
-  title: "Payment Failed — Icchey",
+  title: "Payment Failed",
+  robots: { index: false, follow: false },
 };
 
 export default function OrderFailedPage() {

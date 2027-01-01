@@ -3,7 +3,8 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { Role, StoreStatus } from "@prisma/client";
+import { NotificationType, Role, StoreStatus } from "@prisma/client";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { ChatGateway } from "./chat.gateway";
 import type { OpenConversationDto, SendChatMessageDto } from "./dto/chat.dto";
@@ -136,7 +137,8 @@ function mapMessage(row: {
 export class ChatService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly chatGateway: ChatGateway
+    private readonly chatGateway: ChatGateway,
+    private readonly notifications: NotificationsService
   ) {}
 
   // ==================== CUSTOMER ====================
@@ -295,7 +297,12 @@ export class ChatService {
 
     const conv = await this.prisma.conversation.findFirst({
       where: { id: conversationId, customerId: userId },
-      select: { id: true, storeId: true },
+      select: {
+        id: true,
+        storeId: true,
+        store: { select: { userId: true } },
+        customer: { select: { firstName: true, lastName: true } },
+      },
     });
     if (!conv) {
       throw new NotFoundException("Conversation not found.");
@@ -347,6 +354,16 @@ export class ChatService {
       lastMessageAt: result.updatedConv.lastMessageAt.toISOString(),
       customerUnread: result.updatedConv.customerUnread,
       sellerUnread: result.updatedConv.sellerUnread,
+    });
+
+    const customerName =
+      `${conv.customer.firstName} ${conv.customer.lastName}`.trim() || "Customer";
+    this.notifications.notifyUser({
+      userId: conv.store.userId,
+      type: NotificationType.SYSTEM,
+      title: `New message from ${customerName}`,
+      body: body.slice(0, 120),
+      href: "/messages",
     });
 
     return mapped;
@@ -467,7 +484,12 @@ export class ChatService {
     const storeId = await this.getSellerStoreId(userId);
     const conv = await this.prisma.conversation.findFirst({
       where: { id: conversationId, storeId },
-      select: { id: true, storeId: true, customerId: true },
+      select: {
+        id: true,
+        storeId: true,
+        customerId: true,
+        store: { select: { name: true } },
+      },
     });
     if (!conv) {
       throw new NotFoundException("Conversation not found.");
@@ -519,6 +541,14 @@ export class ChatService {
       lastMessageAt: result.updatedConv.lastMessageAt.toISOString(),
       customerUnread: result.updatedConv.customerUnread,
       sellerUnread: result.updatedConv.sellerUnread,
+    });
+
+    this.notifications.notifyUser({
+      userId: conv.customerId,
+      type: NotificationType.SYSTEM,
+      title: `New message from ${conv.store.name}`,
+      body: body.slice(0, 120),
+      href: "/account/messages",
     });
 
     return mapped;

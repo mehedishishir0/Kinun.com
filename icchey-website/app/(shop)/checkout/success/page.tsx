@@ -4,7 +4,8 @@ import { Container } from "@/components/ui/Container";
 import { OrderSuccessClient } from "@/components/checkout/OrderSuccessClient";
 
 export const metadata: Metadata = {
-  title: "Order Confirmed — Icchey",
+  title: "Order Confirmed",
+  robots: { index: false, follow: false },
 };
 
 export default function OrderSuccessPage() {

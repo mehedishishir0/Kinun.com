@@ -37,6 +37,8 @@ interface CustomerOrder {
   voucherDiscount: number;
   deliveryFee: number;
   totalAmount: number;
+  advancePaidAmount?: number;
+  dueAmount?: number;
   promoCode: string | null;
   customerName: string;
   customerPhone: string;
@@ -328,7 +330,9 @@ export function OrdersClient() {
                   <dd className="font-medium text-primary">
                     {selectedOrder.paymentMethod === "BKASH"
                       ? `bKash (${selectedOrder.paymentStatus})`
-                      : "Cash on Delivery"}
+                      : selectedOrder.paymentStatus === "PARTIAL"
+                        ? "COD (Delivery Paid via bKash)"
+                        : "Cash on Delivery"}
                     {selectedOrder.bkashTrxId
                       ? ` · ${selectedOrder.bkashTrxId}`
                       : ""}
@@ -361,6 +365,28 @@ export function OrdersClient() {
                   <dt>Total</dt>
                   <dd>{formatTaka(selectedOrder.totalAmount)}</dd>
                 </div>
+                {selectedOrder.paymentMethod === "COD" &&
+                  (selectedOrder.advancePaidAmount ?? 0) > 0 && (
+                    <>
+                      <div className="flex justify-between text-[13px] text-success-text">
+                        <dt>Paid via bKash (Delivery)</dt>
+                        <dd>-{formatTaka(selectedOrder.advancePaidAmount ?? 0)}</dd>
+                      </div>
+                      <div className="flex justify-between text-[14px] font-semibold text-primary">
+                        <dt>Due on Delivery</dt>
+                        <dd>
+                          {formatTaka(
+                            selectedOrder.dueAmount ??
+                              Math.max(
+                                0,
+                                selectedOrder.totalAmount -
+                                  (selectedOrder.advancePaidAmount ?? 0)
+                              )
+                          )}
+                        </dd>
+                      </div>
+                    </>
+                  )}
               </dl>
             </div>
           </div>

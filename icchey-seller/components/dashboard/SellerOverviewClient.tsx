@@ -102,7 +102,7 @@ export function SellerOverviewClient() {
             margin={{ top: 10, right: 12, left: -4, bottom: 0 }}
           >
             <defs>
-              <linearGradient id="kinunSellerFill" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id="iccheySellerFill" x1="0" y1="0" x2="0" y2="1">
                 <stop
                   offset="5%"
                   stopColor="var(--color-primary)"
@@ -144,7 +144,7 @@ export function SellerOverviewClient() {
               dataKey="revenue"
               stroke="var(--color-primary)"
               strokeWidth={2.25}
-              fill="url(#kinunSellerFill)"
+              fill="url(#iccheySellerFill)"
               activeDot={{
                 r: 5,
                 fill: "var(--color-accent)",

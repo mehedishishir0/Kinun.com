@@ -45,6 +45,8 @@ interface ApiAdminSeller {
   approvedAt: string | null;
   suspendedAt: string | null;
   isPaused: boolean;
+  isOfficial: boolean;
+  commissionRate: number | null;
   rating: number;
   reviewCount: number;
   productCount: number;
@@ -216,6 +218,38 @@ export function AdminSellersClient() {
     }
   };
 
+  const toggleOfficial = async (seller: ApiAdminSeller) => {
+    const nextValue = !seller.isOfficial;
+    setUpdatingId(seller.id);
+    try {
+      const data = await apiRequest<{ seller: ApiAdminSeller }>(
+        `/admin/sellers/${seller.id}/official`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ isOfficial: nextValue }),
+        }
+      );
+      setSellers((prev) =>
+        prev.map((s) => (s.id === seller.id ? data.seller : s))
+      );
+      notify(
+        "success",
+        nextValue
+          ? `${data.seller.name} is now an Icchey Official Store (0% fee, free ads).`
+          : `Official status removed from ${data.seller.name}.`
+      );
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof ApiError
+          ? err.message
+          : "Could not update official store status."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   return (
     <div className="flex w-full flex-col gap-5">
       {/* Header */}
@@ -349,9 +383,17 @@ export function AdminSellersClient() {
                           )}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-primary">
-                            {seller.name}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate font-semibold text-primary">
+                              {seller.name}
+                            </p>
+                            {seller.isOfficial && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-accent-container px-1.5 py-0.5 text-[10px] font-semibold text-on-accent-container">
+                                <BadgeCheck className="h-3 w-3 text-accent" aria-hidden="true" />
+                                <span>Official · 0%</span>
+                              </span>
+                            )}
+                          </div>
                           <p className="truncate text-[12px] text-on-surface-muted">
                             {seller.email}
                           </p>
@@ -751,6 +793,26 @@ export function AdminSellersClient() {
                   >
                     <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Suspend</span>
+                  </button>
+                )}
+
+                {!pendingAction && (
+                  <button
+                    type="button"
+                    disabled={updatingId === selectedSeller.id}
+                    onClick={() => void toggleOfficial(selectedSeller)}
+                    className={`inline-flex h-9 cursor-pointer items-center gap-1.5 border px-3.5 text-[12px] font-semibold transition-colors disabled:opacity-60 ${
+                      selectedSeller.isOfficial
+                        ? "border-accent bg-accent-container text-on-accent-container hover:opacity-90"
+                        : "border-border-strong bg-surface text-primary hover:border-accent"
+                    }`}
+                  >
+                    <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {selectedSeller.isOfficial
+                        ? "Remove Official"
+                        : "Mark as Official (0% Fee)"}
+                    </span>
                   </button>
                 )}
               </div>

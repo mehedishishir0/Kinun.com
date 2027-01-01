@@ -4,7 +4,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
   Crown,
+  Eye,
   FolderTree,
   Headset,
   Image as ImageIcon,
@@ -25,6 +27,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useAdminAuth } from "@/components/auth/AdminAuthContext";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const ADMIN_NAV = [
@@ -34,6 +37,7 @@ const ADMIN_NAV = [
   { label: "Customers", href: "/customers", icon: Users },
   { label: "Categories", href: "/categories", icon: FolderTree },
   { label: "Products", href: "/products", icon: Package },
+  { label: "Product Insights", href: "/insights", icon: Eye },
   { label: "Flash Deals", href: "/flash-deals", icon: Zap },
   { label: "Promo Codes", href: "/promo-codes", icon: Tag },
   { label: "Reviews", href: "/reviews", icon: Star },
@@ -43,6 +47,7 @@ const ADMIN_NAV = [
   { label: "Admin Banners", href: "/banners", icon: Layers },
   { label: "Seller Chat", href: "/messages", icon: MessageSquare },
   { label: "Customer Chat", href: "/customer-chat", icon: Headset },
+  { label: "Notifications", href: "/notifications", icon: Bell },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -211,13 +216,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">
-              {initials}
-            </span>
-            <span className="hidden text-[13px] font-medium text-primary sm:inline">
-              {fullName}
-            </span>
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center bg-primary text-[12px] font-semibold text-on-primary">
+                {initials}
+              </span>
+              <span className="hidden text-[13px] font-medium text-primary sm:inline">
+                {fullName}
+              </span>
+            </div>
           </div>
         </header>
 

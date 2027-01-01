@@ -40,6 +40,7 @@ type ProductWithRelations = Product & {
     reviewCount: number;
     status: StoreStatus;
     isPaused: boolean;
+    isOfficial: boolean;
     user: {
       id: string;
       firstName: string;
@@ -70,6 +71,7 @@ const PRODUCT_INCLUDE = {
       reviewCount: true,
       status: true,
       isPaused: true,
+      isOfficial: true,
       user: {
         select: {
           id: true,
@@ -116,6 +118,7 @@ export interface SafePublicProduct extends SafeProduct {
   storeReviewCount: number;
   storeProductCount: number;
   storeVerified: boolean;
+  storeIsOfficial: boolean;
   activeFlashPrice: number | null;
 }
 
@@ -314,38 +317,270 @@ export class ProductsService {
     this.assertSellerApproved(store);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, storeId: store.id },
+      include: {
+        images: { orderBy: { sortOrder: "asc" } },
+        variants: true,
+      },
     });
     if (!existing) {
       throw new NotFoundException("Product not found.");
     }
 
+    const updated = await this.applyProductUpdate(existing, dto);
+    return this.toSafeProduct(updated);
+  }
+
+  async updateAdminProduct(
+    productId: string,
+    dto: UpdateProductDto
+  ): Promise<SafeAdminProduct> {
+    const existing = await this.prisma.product.findUnique({
+      where: { id: productId },
+      include: {
+        images: { orderBy: { sortOrder: "asc" } },
+        variants: true,
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException("Product not found.");
+    }
+
+    const updated = await this.applyProductUpdate(existing, dto);
+    return this.toSafeAdminProduct(updated);
+  }
+
+  private async applyProductUpdate(
+    existing: {
+      id: string;
+      hasVariants: boolean;
+      images: { id: string; url: string; publicId: string | null }[];
+      variants: { id: string }[];
+    },
+    dto: UpdateProductDto
+  ) {
     const data: Prisma.ProductUpdateInput = {};
-    if (dto.title !== undefined) data.title = dto.title.trim();
-    if (dto.brand !== undefined) data.brand = dto.brand.trim() || null;
+
+    if (dto.title !== undefined) {
+      const trimmed = dto.title.trim();
+      if (trimmed.length < 2) {
+        throw new BadRequestException(
+          "Product title must be at least 2 characters."
+        );
+      }
+      data.title = trimmed;
+    }
+
+    if (dto.brand !== undefined) {
+      data.brand = dto.brand.trim() || null;
+    }
+
     if (dto.description !== undefined) {
       data.description = sanitizeRichHtml(dto.description);
     }
+
     if (dto.status !== undefined) {
       data.status =
         dto.status === "ACTIVE" ? ProductStatus.ACTIVE : ProductStatus.DRAFT;
     }
+
+    if (dto.categoryId !== undefined) {
+      const category = await this.prisma.category.findFirst({
+        where: { id: dto.categoryId, isActive: true },
+        select: { id: true },
+      });
+      if (!category) {
+        throw new BadRequestException("Selected category does not exist.");
+      }
+      data.category = { connect: { id: category.id } };
+    }
+
     if (dto.specs !== undefined && typeof dto.specs === "object") {
       const cleanSpecs: Record<string, string> = {};
       for (const [k, v] of Object.entries(dto.specs)) {
         if (typeof v === "string" && v.trim()) {
           cleanSpecs[k.trim()] = v.trim();
+        } else if (typeof v === "number" && Number.isFinite(v)) {
+          cleanSpecs[k.trim()] = String(v);
         }
       }
       data.specs = cleanSpecs as Prisma.InputJsonValue;
     }
 
-    const updated = await this.prisma.product.update({
-      where: { id: existing.id },
-      data,
-      include: PRODUCT_INCLUDE,
+    const nextHasVariants =
+      dto.hasVariants !== undefined ? Boolean(dto.hasVariants) : existing.hasVariants;
+    if (dto.hasVariants !== undefined) {
+      data.hasVariants = nextHasVariants;
+    }
+
+    if (dto.variantOptions !== undefined && typeof dto.variantOptions === "object") {
+      const cleanVariantOptions: Record<string, string[]> = {};
+      if (nextHasVariants) {
+        for (const [k, vals] of Object.entries(dto.variantOptions)) {
+          if (Array.isArray(vals)) {
+            const cleaned = Array.from(
+              new Set(vals.map((v) => String(v).trim()).filter(Boolean))
+            );
+            if (cleaned.length > 0) {
+              cleanVariantOptions[k.trim()] = cleaned;
+            }
+          }
+        }
+      }
+      data.variantOptions = cleanVariantOptions as Prisma.InputJsonValue;
+    } else if (dto.hasVariants === false) {
+      data.variantOptions = {} as Prisma.InputJsonValue;
+    }
+
+    const cleanImages =
+      dto.images !== undefined
+        ? dto.images
+            .map((img, idx) => ({
+              url: img.url.trim(),
+              publicId: img.publicId?.trim() || null,
+              sortOrder: idx,
+            }))
+            .filter((img) => img.url.length > 0)
+            .slice(0, 6)
+        : undefined;
+
+    const existingVariantIds = new Set(existing.variants.map((v) => v.id));
+    const sanitizedVariants =
+      dto.variants !== undefined
+        ? dto.variants.map((variant, idx) => {
+            const price = Number(variant.price);
+            if (!Number.isFinite(price) || price <= 0) {
+              throw new BadRequestException(
+                `Variant #${idx + 1} must have a valid price greater than 0.`
+              );
+            }
+
+            const rawSale = variant.salePrice;
+            const salePrice =
+              rawSale !== undefined && rawSale !== null && Number(rawSale) > 0
+                ? Number(rawSale)
+                : null;
+            if (salePrice !== null && salePrice >= price) {
+              throw new BadRequestException(
+                `Variant #${idx + 1} sale price must be lower than regular price.`
+              );
+            }
+
+            const stock =
+              Number.isInteger(variant.stock) && variant.stock >= 0
+                ? variant.stock
+                : 0;
+
+            const cleanAttrs: Record<string, string> = {};
+            if (variant.attrs && typeof variant.attrs === "object") {
+              for (const [k, v] of Object.entries(variant.attrs)) {
+                if (typeof v === "string" && v.trim()) {
+                  cleanAttrs[k.trim()] = v.trim();
+                }
+              }
+            }
+
+            const incomingId =
+              typeof variant.id === "string" && existingVariantIds.has(variant.id)
+                ? variant.id
+                : undefined;
+
+            return {
+              id: incomingId,
+              attrs: cleanAttrs as Prisma.InputJsonValue,
+              price,
+              salePrice,
+              stock,
+              sku: variant.sku.trim().slice(0, 80) || `SKU-${Date.now()}-${idx}`,
+            };
+          })
+        : undefined;
+
+    const removedPublicIds: string[] = [];
+    if (cleanImages !== undefined) {
+      const keptPublicIds = new Set(
+        cleanImages.map((img) => img.publicId).filter((id): id is string => Boolean(id))
+      );
+      for (const oldImg of existing.images) {
+        if (oldImg.publicId && !keptPublicIds.has(oldImg.publicId)) {
+          removedPublicIds.push(oldImg.publicId);
+        }
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.product.update({
+        where: { id: existing.id },
+        data,
+      });
+
+      if (cleanImages !== undefined) {
+        await tx.productImage.deleteMany({ where: { productId: existing.id } });
+        if (cleanImages.length > 0) {
+          await tx.productImage.createMany({
+            data: cleanImages.map((img) => ({
+              productId: existing.id,
+              url: img.url,
+              publicId: img.publicId,
+              sortOrder: img.sortOrder,
+            })),
+          });
+        }
+      }
+
+      if (sanitizedVariants !== undefined) {
+        const keptIds = sanitizedVariants
+          .map((v) => v.id)
+          .filter((id): id is string => Boolean(id));
+
+        await tx.productVariant.deleteMany({
+          where: {
+            productId: existing.id,
+            ...(keptIds.length > 0 ? { id: { notIn: keptIds } } : {}),
+          },
+        });
+
+        for (const variant of sanitizedVariants) {
+          if (variant.id) {
+            await tx.productVariant.update({
+              where: { id: variant.id },
+              data: {
+                attrs: variant.attrs,
+                price: variant.price,
+                salePrice: variant.salePrice,
+                stock: variant.stock,
+                sku: variant.sku,
+              },
+            });
+          } else {
+            await tx.productVariant.create({
+              data: {
+                productId: existing.id,
+                attrs: variant.attrs,
+                price: variant.price,
+                salePrice: variant.salePrice,
+                stock: variant.stock,
+                sku: variant.sku,
+              },
+            });
+          }
+        }
+      }
+
+      return tx.product.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: PRODUCT_INCLUDE,
+      });
     });
 
-    return this.toSafeProduct(updated);
+    if (removedPublicIds.length > 0) {
+      await Promise.all(
+        removedPublicIds.map((publicId) =>
+          this.uploadService.deleteImage(publicId)
+        )
+      );
+    }
+
+    return updated;
   }
 
   async duplicateSellerProduct(
@@ -611,7 +846,7 @@ export class ProductsService {
           soldCount: true,
           rating: true,
           createdAt: true,
-          store: { select: { name: true } },
+          store: { select: { name: true, isOfficial: true } },
           category: { select: { name: true, slug: true } },
           images: {
             orderBy: { sortOrder: "asc" },
@@ -685,6 +920,7 @@ export class ProductsService {
         slug: row.slug,
         title: row.title,
         seller: row.store.name,
+        isOfficial: row.store.isOfficial,
         categoryName: row.category.name,
         categorySlug: row.category.slug,
         image: row.images[0]?.url ?? null,
@@ -935,7 +1171,7 @@ export class ProductsService {
       reviewCount: true,
       soldCount: true,
       createdAt: true,
-      store: { select: { name: true } },
+      store: { select: { name: true, isOfficial: true } },
       category: { select: { name: true, slug: true } },
       images: {
         orderBy: { sortOrder: "asc" as const },
@@ -954,7 +1190,7 @@ export class ProductsService {
       rating: number;
       reviewCount: number;
       soldCount: number;
-      store: { name: string };
+      store: { name: string; isOfficial: boolean };
       category: { name: string; slug: string };
       images: { url: string }[];
       variants: { price: number; salePrice: number | null; stock: number }[];
@@ -978,6 +1214,7 @@ export class ProductsService {
         slug: row.slug,
         title: row.title,
         seller: row.store.name,
+        isOfficial: row.store.isOfficial,
         categoryName: row.category.name,
         categorySlug: row.category.slug,
         images: row.images.map((i) => i.url),
@@ -1131,6 +1368,7 @@ export class ProductsService {
       storeReviewCount: row.store.reviewCount ?? 0,
       storeProductCount: row.store._count?.products ?? 1,
       storeVerified: row.store.status === StoreStatus.APPROVED,
+      storeIsOfficial: row.store.isOfficial,
       activeFlashPrice: row.flashDealItems[0]?.flashPrice ?? null,
     };
   }

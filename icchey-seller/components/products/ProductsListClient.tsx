@@ -10,6 +10,7 @@ import {
   Copy,
   Loader2,
   Package,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -372,6 +373,14 @@ export function ProductsListClient() {
 
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            href={`/products/${product.id}/edit`}
+                            aria-label={`Edit ${product.title}`}
+                            title="Edit"
+                            className="flex h-8 w-8 items-center justify-center border border-border bg-surface text-on-surface-muted transition-colors hover:border-primary hover:text-primary"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Link>
                           <button
                             type="button"
                             disabled={isBusy}

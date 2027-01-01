@@ -34,6 +34,17 @@ interface SendFlashDealStatusEmailInput {
   reason?: string | null;
 }
 
+interface SendProductFollowUpEmailInput {
+  to: string;
+  firstName: string;
+  productTitle: string;
+  productImage?: string | null;
+  priceText?: string | null;
+  productUrl: string;
+  message: string;
+  promoCode?: string | null;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -365,6 +376,98 @@ export class MailService {
       text,
       html,
       isApproved ? "flash-deal-approved" : "flash-deal-rejected"
+    );
+  }
+
+  async sendProductFollowUpEmail(
+    input: SendProductFollowUpEmailInput
+  ): Promise<void> {
+    const safeName = escapeHtml(input.firstName || "there");
+    const safeTitle = escapeHtml(input.productTitle);
+    const safeMessage = escapeHtml(input.message.trim()).replace(/\n/g, "<br/>");
+    const safeUrl = escapeHtml(input.productUrl);
+    const safePromo = input.promoCode?.trim()
+      ? escapeHtml(input.promoCode.trim().toUpperCase())
+      : null;
+    const safePrice = input.priceText?.trim()
+      ? escapeHtml(input.priceText.trim())
+      : null;
+    const safeImage =
+      input.productImage?.trim() && /^https?:\/\//i.test(input.productImage.trim())
+        ? escapeHtml(input.productImage.trim())
+        : null;
+
+    const subject = safePromo
+      ? `Special offer for you on ${input.productTitle}`
+      : `Still thinking about ${input.productTitle}?`;
+
+    const text = [
+      `Hi ${input.firstName || "there"},`,
+      "",
+      input.message.trim(),
+      "",
+      `Product: ${input.productTitle}`,
+      input.priceText ? `Price: ${input.priceText}` : "",
+      safePromo ? `Promo Code: ${input.promoCode!.trim().toUpperCase()}` : "",
+      `View Product: ${input.productUrl}`,
+      "",
+      "— Icchey Team",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const imageBlock = safeImage
+      ? `<td style="width:92px;vertical-align:top;padding-right:14px;">
+           <img src="${safeImage}" alt="${safeTitle}" style="width:92px;height:72px;object-fit:cover;display:block;border:1px solid #E7E5E4;" />
+         </td>`
+      : "";
+
+    const promoBlock = safePromo
+      ? `<div style="margin:18px 0;padding:12px 14px;background:#F5EEDB;border:1px solid #C8A24A;">
+           <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#0F172A;">Exclusive Promo Code</div>
+           <div style="font-size:18px;font-weight:600;letter-spacing:2px;color:#0F172A;margin-top:4px;font-variant-numeric:tabular-nums;">${safePromo}</div>
+         </div>`
+      : "";
+
+    const html = `
+      <div style="background:#FAF8F5;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#1F2937;">
+        <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E5E4;padding:32px;">
+          <div style="font-size:20px;font-weight:600;color:#0F172A;margin-bottom:4px;">Icchey</div>
+          <div style="height:2px;width:40px;background:#C8A24A;margin-bottom:24px;"></div>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 12px;color:#1F2937;">Hi ${safeName},</p>
+          <p style="font-size:14px;line-height:1.65;margin:0 0 20px;color:#4B5563;">${safeMessage}</p>
+          <table style="width:100%;border-collapse:collapse;border:1px solid #E7E5E4;background:#FAF8F5;margin-bottom:18px;">
+            <tr>
+              <td style="padding:12px;">
+                <table style="width:100%;border-collapse:collapse;">
+                  <tr>
+                    ${imageBlock}
+                    <td style="vertical-align:middle;">
+                      <div style="font-size:14px;font-weight:600;color:#0F172A;line-height:1.4;">${safeTitle}</div>
+                      ${safePrice ? `<div style="font-size:14px;font-weight:600;color:#0F172A;margin-top:6px;font-variant-numeric:tabular-nums;">${safePrice}</div>` : ""}
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+          ${promoBlock}
+          <a href="${safeUrl}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:600;padding:11px 22px;">
+            View Product
+          </a>
+          <p style="font-size:11px;line-height:1.5;margin:24px 0 0;color:#6B7280;">
+            You received this personalized offer from the Icchey team. — Icchey
+          </p>
+        </div>
+      </div>
+    `;
+
+    await this.dispatchEmail(
+      input.to,
+      subject,
+      text,
+      html,
+      "product-follow-up"
     );
   }
 

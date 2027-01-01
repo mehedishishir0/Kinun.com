@@ -7,12 +7,14 @@ import {
 } from "@nestjs/common";
 import {
   FlashDealStatus,
+  NotificationType,
   ProductStatus,
   StoreStatus,
   type FlashCampaign,
   type Store,
 } from "@prisma/client";
 import { MailService } from "../mail/mail.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { CreateFlashCampaignDto } from "./dto/create-flash-campaign.dto";
 import type {
@@ -79,8 +81,25 @@ export class FlashDealsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly mailService: MailService
+    private readonly mailService: MailService,
+    private readonly notifications: NotificationsService
   ) {}
+
+  private notifySellersOfCampaign(campaign: FlashCampaign): void {
+    const endLabel = campaign.endAt.toLocaleString("en-US", {
+      timeZone: "Asia/Dhaka",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    this.notifications.notifyApprovedSellers({
+      type: NotificationType.AD,
+      title: `New Flash Deal event: ${campaign.title}`,
+      body: `Submit your products now! Min ${campaign.minDiscountPercent}% discount · Ends ${endLabel}.`,
+      href: "/flash-deals",
+    });
+  }
 
   private invalidateCache(): void {
     this.activeCache = null;
@@ -295,6 +314,9 @@ export class FlashDealsService {
     });
 
     this.invalidateCache();
+    if (created.isActive) {
+      this.notifySellersOfCampaign(created);
+    }
     return created;
   }
 
@@ -326,6 +348,9 @@ export class FlashDealsService {
     });
 
     this.invalidateCache();
+    if (!existing.isActive && updated.isActive) {
+      this.notifySellersOfCampaign(updated);
+    }
     return updated;
   }
 

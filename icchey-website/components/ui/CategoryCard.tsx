@@ -15,7 +15,7 @@ function optimizeCategoryImage(url: string): string {
     return url;
   }
   // Smart subject-centered 4:3 fill so photos sit edge-to-edge with zero sidebars
-  return `${url.slice(0, idx + marker.length)}f_auto,q_auto:good,w_480,h_360,c_fill,g_auto/${after}`;
+  return `${url.slice(0, idx + marker.length)}f_auto,q_auto:good,w_320,h_240,c_fill,g_auto/${after}`;
 }
 
 interface CategoryCardProps {
@@ -48,13 +48,13 @@ export function CategoryCard({
             src={imageSrc}
             alt={category.name}
             fill
-            sizes="(max-width: 639px) 33vw, (max-width: 1023px) 25vw, 17vw"
+            sizes="(max-width: 639px) 33vw, (max-width: 767px) 25vw, (max-width: 1023px) 17vw, 13vw"
             className="object-cover transition-transform duration-300 ease-enter group-hover:scale-105"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-on-surface-muted transition-colors group-hover:text-primary">
             <LayoutGrid
-              className="h-6 w-6"
+              className="h-5 w-5"
               strokeWidth={1.4}
               aria-hidden="true"
             />
@@ -62,8 +62,8 @@ export function CategoryCard({
         )}
       </div>
 
-      <div className="flex items-center justify-center border-t border-border bg-surface px-2 py-2">
-        <span className="max-w-full truncate text-center text-[12px] font-semibold leading-4 text-primary sm:text-[13px]">
+      <div className="flex items-center justify-center border-t border-border bg-surface px-1.5 py-1.5">
+        <span className="max-w-full truncate text-center text-[11px] font-semibold leading-4 text-primary sm:text-[12px]">
           {category.name}
         </span>
       </div>

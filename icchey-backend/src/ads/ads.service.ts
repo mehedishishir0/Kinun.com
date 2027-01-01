@@ -4,16 +4,19 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
   OnModuleInit,
 } from "@nestjs/common";
 import {
   BannerStatus,
+  NotificationType,
   Prisma,
   SellerHeroAdStatus,
   SellerSubscriptionStatus,
   StoreStatus,
   SubscriptionTierTone,
 } from "@prisma/client";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { UploadService } from "../upload/upload.service";
 import { BkashService } from "./bkash.service";
@@ -153,7 +156,7 @@ export interface BkashCompletionResult {
 }
 
 @Injectable()
-export class AdsService implements OnModuleInit {
+export class AdsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AdsService.name);
   private publicHeroCache: { slides: PublicHeroSlide[]; expiresAt: number } | null =
     null;
@@ -162,10 +165,14 @@ export class AdsService implements OnModuleInit {
     Promise<BkashCompletionResult>
   >();
 
+  private expiryReminderTimer: ReturnType<typeof setInterval> | null = null;
+  private expiryStartupTimer: ReturnType<typeof setTimeout> | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploadService: UploadService,
-    private readonly bkashService: BkashService
+    private readonly bkashService: BkashService,
+    private readonly notifications: NotificationsService
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -183,6 +190,117 @@ export class AdsService implements OnModuleInit {
     } catch (err) {
       this.logger.warn(
         `Could not check/seed default subscription plans: ${(err as Error)?.message}`
+      );
+    }
+
+    // Check expiring subscriptions & hero ads every 30 minutes (24h warning)
+    this.expiryStartupTimer = setTimeout(() => {
+      void this.sendExpiringReminders();
+    }, 15_000);
+    this.expiryStartupTimer.unref?.();
+
+    this.expiryReminderTimer = setInterval(() => {
+      void this.sendExpiringReminders();
+    }, 30 * 60 * 1000);
+    this.expiryReminderTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.expiryStartupTimer) clearTimeout(this.expiryStartupTimer);
+    if (this.expiryReminderTimer) clearInterval(this.expiryReminderTimer);
+  }
+
+  private async sendExpiringReminders(): Promise<void> {
+    const now = new Date();
+    const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const dedupeSince = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    const formatDhaka = (date: Date) =>
+      date.toLocaleString("en-US", {
+        timeZone: "Asia/Dhaka",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+
+    try {
+      const [expiringSubs, expiringAds] = await Promise.all([
+        this.prisma.sellerSubscription.findMany({
+          where: {
+            status: SellerSubscriptionStatus.ACTIVE,
+            expiresAt: { gt: now, lte: in24h },
+          },
+          select: {
+            id: true,
+            planName: true,
+            expiresAt: true,
+            store: { select: { userId: true } },
+          },
+        }),
+        this.prisma.sellerHeroAd.findMany({
+          where: {
+            status: SellerHeroAdStatus.LIVE,
+            expiresAt: { gt: now, lte: in24h },
+          },
+          select: {
+            id: true,
+            expiresAt: true,
+            store: { select: { userId: true } },
+          },
+        }),
+      ]);
+
+      for (const sub of expiringSubs) {
+        if (!sub.expiresAt) continue;
+        const endLabel = formatDhaka(sub.expiresAt);
+        const title = `Ad subscription "${sub.planName}" ends soon`;
+        const alreadySent = await this.prisma.notification.findFirst({
+          where: {
+            userId: sub.store.userId,
+            type: NotificationType.SUBSCRIPTION,
+            title,
+            createdAt: { gte: dedupeSince },
+          },
+          select: { id: true },
+        });
+        if (!alreadySent) {
+          this.notifications.notifyUser({
+            userId: sub.store.userId,
+            type: NotificationType.SUBSCRIPTION,
+            title,
+            body: `Your subscription will expire on ${endLabel}. Renew early to keep your ads running.`,
+            href: "/subscription",
+          });
+        }
+      }
+
+      for (const ad of expiringAds) {
+        if (!ad.expiresAt) continue;
+        const endLabel = formatDhaka(ad.expiresAt);
+        const title = `Your Hero Ad ends on ${endLabel}`;
+        const alreadySent = await this.prisma.notification.findFirst({
+          where: {
+            userId: ad.store.userId,
+            type: NotificationType.AD,
+            title,
+            createdAt: { gte: dedupeSince },
+          },
+          select: { id: true },
+        });
+        if (!alreadySent) {
+          this.notifications.notifyUser({
+            userId: ad.store.userId,
+            type: NotificationType.AD,
+            title,
+            body: `Your active homepage ad will end at ${endLabel}. Submit a new ad to stay featured.`,
+            href: "/hero-ads",
+          });
+        }
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Expiry reminder job failed: ${(err as Error)?.message}`
       );
     }
   }
@@ -592,9 +710,57 @@ export class AdsService implements OnModuleInit {
     };
   }
 
+  private async ensureOfficialSubscription(storeId: string) {
+    const now = new Date();
+    const existing = await this.prisma.sellerSubscription.findFirst({
+      where: {
+        storeId,
+        paymentMethod: "OFFICIAL",
+        status: SellerSubscriptionStatus.ACTIVE,
+        expiresAt: { gt: now },
+      },
+      orderBy: { expiresAt: "desc" },
+    });
+    if (existing) return existing;
+
+    const firstPlan = await this.prisma.subscriptionPlan.findFirst({
+      orderBy: { sortOrder: "asc" },
+      select: { id: true },
+    });
+    if (!firstPlan) {
+      throw new NotFoundException(
+        "No subscription plan exists yet to link official access."
+      );
+    }
+
+    const tenYearsLater = new Date(now.getTime() + 10 * 365 * 24 * 60 * 60 * 1000);
+    const invoiceNumber = `ICC-OFF-${storeId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+
+    return this.prisma.sellerSubscription.create({
+      data: {
+        storeId,
+        planId: firstPlan.id,
+        planName: "Icchey Official (Complimentary)",
+        dailyAds: 999,
+        dailyRate: 0,
+        durationDays: 3650,
+        totalAmount: 0,
+        status: SellerSubscriptionStatus.ACTIVE,
+        paymentMethod: "OFFICIAL",
+        invoiceNumber,
+        startAt: now,
+        expiresAt: tenYearsLater,
+      },
+    });
+  }
+
   async getSellerSubscriptionSummary(userId: string) {
     const store = await this.requireSellerStore(userId);
     const now = new Date();
+
+    if (store.isOfficial) {
+      await this.ensureOfficialSubscription(store.id);
+    }
 
     const [activeSub, history] = await Promise.all([
       this.prisma.sellerSubscription.findFirst({
@@ -624,6 +790,8 @@ export class AdsService implements OnModuleInit {
       : 0;
 
     return {
+      isOfficial: store.isOfficial,
+      commissionRate: store.isOfficial ? 0 : (store.commissionRate ?? 5),
       storeStatus: store.status,
       activeSubscription: activeSub
         ? {
@@ -637,6 +805,11 @@ export class AdsService implements OnModuleInit {
 
   async initiateBkashCheckout(userId: string, planId: string, days: number) {
     const store = await this.requireSellerStore(userId);
+    if (store.isOfficial) {
+      throw new BadRequestException(
+        "Official Icchey stores have complimentary unlimited access — no payment is required."
+      );
+    }
     if (store.status !== StoreStatus.APPROVED) {
       throw new ForbiddenException(
         "Your store must be approved by admin before purchasing ad subscriptions."
@@ -1064,6 +1237,10 @@ export class AdsService implements OnModuleInit {
     const store = await this.requireSellerStore(userId);
     const now = new Date();
 
+    if (store.isOfficial) {
+      await this.ensureOfficialSubscription(store.id);
+    }
+
     const [activeSub, ads] = await Promise.all([
       this.prisma.sellerSubscription.findFirst({
         where: {
@@ -1102,6 +1279,7 @@ export class AdsService implements OnModuleInit {
       : 0;
 
     return {
+      isOfficial: store.isOfficial,
       activeSubscription: activeSub
         ? {
             ...this.mapSubscriptionForClient(activeSub),
@@ -1137,18 +1315,20 @@ export class AdsService implements OnModuleInit {
 
   async createSellerHeroAd(userId: string, dto: CreateSellerHeroAdDto) {
     const store = await this.requireSellerStore(userId);
-    if (store.status !== StoreStatus.APPROVED) {
+    if (!store.isOfficial && store.status !== StoreStatus.APPROVED) {
       throw new ForbiddenException("Your store is not approved yet.");
     }
 
-    const activeSub = await this.prisma.sellerSubscription.findFirst({
-      where: {
-        storeId: store.id,
-        status: SellerSubscriptionStatus.ACTIVE,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { expiresAt: "desc" },
-    });
+    const activeSub = store.isOfficial
+      ? await this.ensureOfficialSubscription(store.id)
+      : await this.prisma.sellerSubscription.findFirst({
+          where: {
+            storeId: store.id,
+            status: SellerSubscriptionStatus.ACTIVE,
+            expiresAt: { gt: new Date() },
+          },
+          orderBy: { expiresAt: "desc" },
+        });
 
     if (!activeSub) {
       throw new BadRequestException(
@@ -1156,23 +1336,27 @@ export class AdsService implements OnModuleInit {
       );
     }
 
-    const postedToday = await this.prisma.sellerHeroAd.count({
-      where: {
-        storeId: store.id,
-        subscriptionId: activeSub.id,
-        createdAt: { gte: startOfTodayUtc() },
-        status: { not: SellerHeroAdStatus.REJECTED },
-      },
-    });
+    if (!store.isOfficial) {
+      const postedToday = await this.prisma.sellerHeroAd.count({
+        where: {
+          storeId: store.id,
+          subscriptionId: activeSub.id,
+          createdAt: { gte: startOfTodayUtc() },
+          status: { not: SellerHeroAdStatus.REJECTED },
+        },
+      });
 
-    if (postedToday >= activeSub.dailyAds) {
-      throw new BadRequestException(
-        `Daily quota reached (${postedToday}/${activeSub.dailyAds}). Try again tomorrow or upgrade your plan.`
-      );
+      if (postedToday >= activeSub.dailyAds) {
+        throw new BadRequestException(
+          `Daily quota reached (${postedToday}/${activeSub.dailyAds}). Try again tomorrow or upgrade your plan.`
+        );
+      }
     }
 
     const targetUrl = sanitizeTargetUrl(dto.targetUrl);
     const preferredStartDate = parsePreferredStartDate(dto.preferredStartDate);
+    const now = new Date();
+    const officialEndsAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
     const created = await this.prisma.sellerHeroAd.create({
       data: {
@@ -1181,9 +1365,13 @@ export class AdsService implements OnModuleInit {
         imageUrl: dto.imageUrl.trim(),
         publicId: dto.publicId?.trim() || null,
         targetUrl,
-        status: SellerHeroAdStatus.PENDING,
+        status: store.isOfficial
+          ? SellerHeroAdStatus.LIVE
+          : SellerHeroAdStatus.PENDING,
         preferredStartDate: preferredStartDate ?? startOfTodayUtc(),
-        expiresAt: null,
+        startsAt: store.isOfficial ? now : null,
+        approvedAt: store.isOfficial ? now : null,
+        expiresAt: store.isOfficial ? officialEndsAt : null,
       },
       include: {
         subscription: {
@@ -1198,6 +1386,17 @@ export class AdsService implements OnModuleInit {
       },
     });
 
+    if (store.isOfficial) {
+      this.invalidatePublicHeroCache();
+    } else {
+      this.notifications.notifyAdmins({
+        type: NotificationType.AD,
+        title: `New Hero Ad submitted by ${store.name}`,
+        body: "Review and approve or reject this banner.",
+        href: "/hero-ads",
+      });
+    }
+
     return {
       ad: {
         id: created.id,
@@ -1209,9 +1408,9 @@ export class AdsService implements OnModuleInit {
         preferredStartDate: created.preferredStartDate
           ? created.preferredStartDate.toISOString()
           : null,
-        startsAt: null,
-        approvedAt: null,
-        expiresAt: null,
+        startsAt: created.startsAt ? created.startsAt.toISOString() : null,
+        approvedAt: created.approvedAt ? created.approvedAt.toISOString() : null,
+        expiresAt: created.expiresAt ? created.expiresAt.toISOString() : null,
         views: created.views,
         clicks: created.clicks,
         planName: created.subscription.planName,
@@ -1502,6 +1701,20 @@ export class AdsService implements OnModuleInit {
     });
     this.invalidatePublicHeroCache();
 
+    const approvedStore = await this.prisma.store.findUnique({
+      where: { id: ad.storeId },
+      select: { userId: true },
+    });
+    if (approvedStore) {
+      this.notifications.notifyUser({
+        userId: approvedStore.userId,
+        type: NotificationType.AD,
+        title: "Your Hero Ad has been approved",
+        body: "Your banner is now scheduled / live on the homepage.",
+        href: "/hero-ads",
+      });
+    }
+
     return {
       id: updated.id,
       status: updated.status,
@@ -1551,6 +1764,20 @@ export class AdsService implements OnModuleInit {
     });
 
     this.invalidatePublicHeroCache();
+
+    const rejectedStore = await this.prisma.store.findUnique({
+      where: { id: ad.storeId },
+      select: { userId: true },
+    });
+    if (rejectedStore) {
+      this.notifications.notifyUser({
+        userId: rejectedStore.userId,
+        type: NotificationType.AD,
+        title: "Your Hero Ad was rejected",
+        body: reason,
+        href: "/hero-ads",
+      });
+    }
 
     return {
       id: updated.id,

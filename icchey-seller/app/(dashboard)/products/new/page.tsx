@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AddProductForm } from "@/components/products/AddProductForm";
 
 export const metadata: Metadata = {
-  title: "Add Product — Kinun Seller",
+  title: "Add Product — Icchey Seller",
 };
 
 export default function NewProductPage() {

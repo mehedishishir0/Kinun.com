@@ -88,6 +88,9 @@ interface CheckoutPreviewResponse {
   promoError: string | null;
   discountAmount: number;
   totalPayable: number;
+  requireCodDeliveryAdvance?: boolean;
+  codAdvanceAmount?: number;
+  codDueAmount?: number;
 }
 
 export function CheckoutPageClient() {
@@ -691,10 +694,14 @@ export function CheckoutPageClient() {
                     <Banknote className="h-4 w-4 shrink-0 text-primary" />
                     <span className="flex flex-col">
                       <span className="text-[13px] font-semibold text-primary">
-                        Cash on Delivery
+                        {preview.requireCodDeliveryAdvance && preview.shippingFee > 0
+                          ? "Cash on Delivery (Delivery Charge Advance)"
+                          : "Cash on Delivery"}
                       </span>
                       <span className="text-[11px] text-on-surface-muted">
-                        Pay when you receive your order
+                        {preview.requireCodDeliveryAdvance && preview.shippingFee > 0
+                          ? `Pay delivery charge (${formatTaka(preview.shippingFee)}) via bKash now, rest (${formatTaka(preview.codDueAmount ?? preview.totalPayable - preview.shippingFee)}) on delivery`
+                          : "Pay when you receive your order"}
                       </span>
                     </span>
                   </span>
@@ -731,6 +738,32 @@ export function CheckoutPageClient() {
               </div>
             </div>
 
+            {paymentMethod === "COD" &&
+              preview.requireCodDeliveryAdvance &&
+              preview.shippingFee > 0 && (
+                <div className="flex flex-col gap-1.5 border border-accent/50 bg-accent-container p-3 text-[12px] tabular-nums">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-primary">
+                      Pay now (Delivery via bKash)
+                    </span>
+                    <span className="font-semibold text-primary">
+                      {formatTaka(preview.codAdvanceAmount ?? preview.shippingFee)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-accent/30 pt-1.5">
+                    <span className="text-on-surface-muted">
+                      Remaining Cash on Delivery
+                    </span>
+                    <span className="font-semibold text-primary">
+                      {formatTaka(
+                        preview.codDueAmount ??
+                          Math.max(0, preview.totalPayable - preview.shippingFee)
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
+
             {placeError && (
               <p className="border border-error/25 bg-error-container px-3 py-2 text-[12px] font-medium text-error-text">
                 {placeError}
@@ -758,12 +791,15 @@ export function CheckoutPageClient() {
               )}
               <span>
                 {isPlacingOrder
-                  ? paymentMethod === "BKASH"
+                  ? paymentMethod === "BKASH" ||
+                    (preview.requireCodDeliveryAdvance && preview.shippingFee > 0)
                     ? "Redirecting to bKash..."
                     : "Placing Order..."
                   : paymentMethod === "BKASH"
                     ? `Pay ${formatTaka(preview.totalPayable)} with bKash`
-                    : `Place Order (${formatTaka(preview.totalPayable)})`}
+                    : preview.requireCodDeliveryAdvance && preview.shippingFee > 0
+                      ? `Pay Delivery Charge (${formatTaka(preview.codAdvanceAmount ?? preview.shippingFee)}) with bKash`
+                      : `Place Order (${formatTaka(preview.totalPayable)})`}
               </span>
             </button>
           </div>

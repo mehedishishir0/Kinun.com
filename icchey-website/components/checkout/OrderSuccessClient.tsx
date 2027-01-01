@@ -17,6 +17,8 @@ interface ReceiptResponse {
     discountAmount: number;
     deliveryFee: number;
     totalAmount: number;
+    advancePaidAmount?: number;
+    dueAmount?: number;
     promoCode: string | null;
     recipient: string;
     phone: string;
@@ -103,9 +105,39 @@ export function OrderSuccessClient() {
               <dd className="mt-0.5 font-semibold text-primary">
                 {receipt.group.paymentMethod === "BKASH"
                   ? `bKash (${receipt.group.paymentStatus})`
-                  : "Cash on Delivery"}
+                  : receipt.group.paymentStatus === "PARTIAL"
+                    ? "COD · Delivery Paid via bKash"
+                    : "Cash on Delivery"}
               </dd>
             </div>
+            {receipt.group.paymentStatus === "PARTIAL" &&
+              (receipt.group.advancePaidAmount ?? 0) > 0 && (
+                <>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+                      Delivery Paid (bKash)
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-success-text">
+                      {formatTaka(receipt.group.advancePaidAmount ?? 0)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">
+                      Due on Delivery
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-primary">
+                      {formatTaka(
+                        receipt.group.dueAmount ??
+                          Math.max(
+                            0,
+                            receipt.group.totalAmount -
+                              (receipt.group.advancePaidAmount ?? 0)
+                          )
+                      )}
+                    </dd>
+                  </div>
+                </>
+              )}
             {receipt.group.bkashTrxId && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-on-surface-muted">

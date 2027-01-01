@@ -8,6 +8,7 @@ import {
 import { CartService } from "../cart/cart.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { isPromoExpired } from "../promo-codes/promo-codes.service";
+import { SettingsService } from "../settings/settings.service";
 import type {
   CheckoutPreviewDto,
   CreateAddressDto,
@@ -86,7 +87,8 @@ function mapAddress(row: {
 export class AddressesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly cartService: CartService
+    private readonly cartService: CartService,
+    private readonly settingsService: SettingsService
   ) {}
 
   async listAddresses(userId: string): Promise<SafeCustomerAddress[]> {
@@ -359,6 +361,11 @@ export class AddressesService {
     const shippingFee =
       selectedItems.length === 0 ? 0 : freeShipping ? 0 : baseShippingFee;
     const totalPayable = Math.max(0, subtotal - discountAmount + shippingFee);
+    const settings = await this.settingsService.getPlatformSettings();
+    const requireCodDeliveryAdvance = settings.requireCodDeliveryAdvance;
+    const codAdvanceAmount =
+      requireCodDeliveryAdvance && shippingFee > 0 ? shippingFee : 0;
+    const codDueAmount = Math.max(0, totalPayable - codAdvanceAmount);
 
     return {
       addresses,
@@ -375,6 +382,9 @@ export class AddressesService {
       promoError,
       discountAmount,
       totalPayable: Math.round(totalPayable),
+      requireCodDeliveryAdvance,
+      codAdvanceAmount: Math.round(codAdvanceAmount),
+      codDueAmount: Math.round(codDueAmount),
     };
   }
 }

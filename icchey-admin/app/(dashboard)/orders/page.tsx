@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AdminOrdersClient } from "@/components/orders/AdminOrdersClient";
 
 export const metadata: Metadata = {
-  title: "All Orders — Kinun Admin",
+  title: "All Orders — Icchey Admin",
 };
 
 export default function AdminOrdersPage() {

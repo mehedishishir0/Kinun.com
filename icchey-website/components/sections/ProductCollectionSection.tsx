@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Package, RefreshCw } from "lucide-react";
+import { ArrowRight, Loader2, Package, RefreshCw } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductCardSkeleton } from "@/components/ui/ProductCardSkeleton";
@@ -26,6 +26,7 @@ interface ApiFeedItem {
   slug: string;
   title: string;
   seller: string;
+  isOfficial?: boolean;
   categoryName: string;
   categorySlug: string;
   images: string[];
@@ -67,6 +68,7 @@ function mapFeedItem(item: ApiFeedItem): CollectionProduct {
   return {
     id: item.id,
     seller: item.seller,
+    isOfficial: item.isOfficial,
     title: item.title,
     image: item.images[0] ?? "",
     images: item.images,
@@ -91,7 +93,6 @@ export function ProductCollectionSection() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -223,24 +224,6 @@ export function ProductCollectionSection() {
     void fetchBatch(activeTab, nextPage, false);
   }, [activeTab, fetchBatch, hasMore, isInitialLoading, isLoadingMore, nextPage]);
 
-  useEffect(() => {
-    if (!hasMore || isInitialLoading || error) return;
-    const sentinel = sentinelRef.current;
-    if (!sentinel) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          loadMore();
-        }
-      },
-      { rootMargin: "320px 0px" }
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [error, hasMore, isInitialLoading, loadMore]);
-
   const handleTabChange = (nextTab: CollectionTabKey) => {
     if (nextTab === activeTab) return;
     setIsInitialLoading(true);
@@ -345,7 +328,32 @@ export function ProductCollectionSection() {
         )}
 
         {hasMore ? (
-          <div ref={sentinelRef} aria-hidden="true" className="h-4 w-full" />
+          <div className="mt-8 flex flex-col items-center gap-2">
+            {error && (
+              <p className="text-[12px] text-error">{error}</p>
+            )}
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={isLoadingMore}
+              className="inline-flex h-10 min-w-[140px] cursor-pointer items-center justify-center gap-2 border border-primary bg-surface px-7 text-[14px] font-medium leading-5 text-primary transition-colors duration-150 ease-out hover:bg-primary hover:text-on-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isLoadingMore ? (
+                <>
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>Loading...</span>
+                </>
+              ) : (
+                <>
+                  <span>Next</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </div>
         ) : (
           !isInitialLoading &&
           items.length > 0 && (

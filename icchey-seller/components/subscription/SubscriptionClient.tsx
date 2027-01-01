@@ -59,6 +59,7 @@ export function SubscriptionClient() {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [activeSub, setActiveSub] = useState<SubscriptionRecord | null>(null);
   const [history, setHistory] = useState<SubscriptionRecord[]>([]);
+  const [isOfficial, setIsOfficial] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isPaying, setIsPaying] = useState(false);
 
@@ -84,6 +85,7 @@ export function SubscriptionClient() {
             method: "GET",
           }),
           apiRequest<{
+            isOfficial?: boolean;
             activeSubscription: SubscriptionRecord | null;
             history: SubscriptionRecord[];
           }>("/seller/subscription", { method: "GET" }),
@@ -96,6 +98,7 @@ export function SubscriptionClient() {
             loadedPlans[1]?.id ?? loadedPlans[0].id
           );
         }
+        setIsOfficial(Boolean(subRes.isOfficial));
         setActiveSub(subRes.activeSubscription);
         setHistory(subRes.history ?? []);
       } catch (err) {
@@ -204,6 +207,32 @@ export function SubscriptionClient() {
           <Loader2 className="h-4 w-4 animate-spin" />
           <span>Loading subscription plans...</span>
         </div>
+      ) : isOfficial ? (
+        <section className="border border-accent/50 bg-accent-container/40 p-6 shadow-card sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex flex-col gap-2">
+              <span className="inline-flex w-fit items-center gap-1.5 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-primary">
+                <Crown className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                <span>Icchey Official Sub-Brand</span>
+              </span>
+              <h2 className="text-[20px] font-semibold text-primary">
+                Complimentary Unlimited Access (৳0)
+              </h2>
+              <p className="max-w-xl text-[14px] text-on-surface-muted">
+                As an official Icchey store, you pay 0% commission, 0% platform
+                fees, and never need a bKash subscription to publish Hero Ads.
+                Your ads go live immediately upon upload.
+              </p>
+            </div>
+            <Link
+              href="/hero-ads"
+              className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-[13px] font-semibold text-on-primary hover:bg-primary-hover"
+            >
+              <span>Post Hero Ad</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </section>
       ) : plans.length === 0 ? (
         <div className="border border-border bg-surface p-10 text-center text-[14px] text-on-surface-muted shadow-card">
           No subscription plans are currently active.

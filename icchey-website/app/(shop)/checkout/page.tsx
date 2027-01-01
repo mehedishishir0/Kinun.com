@@ -4,8 +4,9 @@ import { Container } from "@/components/ui/Container";
 import { CheckoutPageClient } from "@/components/checkout/CheckoutPageClient";
 
 export const metadata: Metadata = {
-  title: "Checkout — Icchey",
+  title: "Checkout",
   description: "Review your delivery address, promo discount, and order summary.",
+  robots: { index: false, follow: false },
 };
 
 export default function CheckoutPage() {

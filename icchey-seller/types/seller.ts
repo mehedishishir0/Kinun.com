@@ -139,9 +139,31 @@ export interface CreateSellerProductPayload {
   hasVariants: boolean;
   variantOptions: Record<string, string[]>;
   variants: {
+    id?: string;
     attrs: Record<string, string>;
     price: number;
     salePrice?: number | null;
+    stock: number;
+    sku: string;
+  }[];
+  status: "ACTIVE" | "DRAFT";
+}
+
+export interface EditableSellerProduct {
+  id: string;
+  title: string;
+  brand: string;
+  categoryId: string;
+  description: string;
+  images: ProductImageUpload[];
+  specs: Record<string, string>;
+  hasVariants: boolean;
+  variantOptions: Record<string, string[]>;
+  variants: {
+    id: string;
+    attrs: Record<string, string>;
+    price: number;
+    salePrice: number | null;
     stock: number;
     sku: string;
   }[];

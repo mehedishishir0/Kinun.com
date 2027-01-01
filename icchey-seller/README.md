@@ -1,6 +1,6 @@
-# Kinun Seller Portal
+# Icchey Seller Portal
 
-Next.js 16 (App Router) seller portal matching the exact design tokens, typography, and sharp 0px square aesthetic of `kinun-website`.
+Next.js 16 (App Router) seller portal matching the exact design tokens, typography, and sharp 0px square aesthetic of `icchey-website`.
 
 ## Scripts
 

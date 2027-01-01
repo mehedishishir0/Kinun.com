@@ -9,12 +9,14 @@ import {
 } from "@nestjs/common";
 import {
   FlashDealStatus,
+  NotificationType,
   ProductStatus,
   Role,
   SupportSenderType,
   SupportSessionStatus,
   SupportSessionType,
 } from "@prisma/client";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { SupportGateway } from "./support.gateway";
 
@@ -183,7 +185,8 @@ export class SupportService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly supportGateway: SupportGateway
+    private readonly supportGateway: SupportGateway,
+    private readonly notifications: NotificationsService
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -690,6 +693,24 @@ export class SupportService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    if (
+      session.status === SupportSessionStatus.LIVE ||
+      session.status === SupportSessionStatus.PENDING
+    ) {
+      const adminHref =
+        session.type === SupportSessionType.SELLER
+          ? "/messages"
+          : "/customer-chat";
+      const label =
+        session.type === SupportSessionType.SELLER ? "seller" : "customer";
+      this.notifications.notifyAdmins({
+        type: NotificationType.SYSTEM,
+        title: `New support message from ${label}`,
+        body: body.slice(0, 120),
+        href: adminHref,
+      });
+    }
+
     if (session.status === SupportSessionStatus.BOT) {
       if (wantsAgent(body)) {
         const res = await this.escalateSessionToPending(session.id, userId, true);
@@ -787,6 +808,13 @@ export class SupportService implements OnModuleInit, OnModuleDestroy {
       assignedAdminName: null,
     });
     out.push(mappedSys);
+
+    this.notifications.notifyAdmins({
+      type: NotificationType.SYSTEM,
+      title: "New live support request",
+      body: "A user requested to chat with an admin agent.",
+      href: "/customer-chat",
+    });
 
     return { status: SupportSessionStatus.PENDING, messages: out };
   }
@@ -1086,6 +1114,14 @@ export class SupportService implements OnModuleInit, OnModuleDestroy {
       firstReplyDeadlineAt: null,
     });
 
+    this.notifications.notifyUser({
+      userId: session.userId,
+      type: NotificationType.SYSTEM,
+      title: `${adminName} (Admin) started a chat with you`,
+      body: "Open Help & Support to view the conversation.",
+      href: "/help",
+    });
+
     return {
       session: this.mapSession(session, null),
       messages: messages.map(mapMessage),
@@ -1293,6 +1329,14 @@ export class SupportService implements OnModuleInit, OnModuleDestroy {
       sessionId: session.id,
       userId: session.userId,
       message: mapped,
+    });
+
+    this.notifications.notifyUser({
+      userId: session.userId,
+      type: NotificationType.SYSTEM,
+      title: `New message from ${adminName} (Support)`,
+      body: body.slice(0, 120),
+      href: session.type === SupportSessionType.SELLER ? "/help" : "/account/help",
     });
 
     return { message: mapped };

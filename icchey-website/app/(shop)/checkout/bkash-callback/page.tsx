@@ -1,6 +1,12 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { Container } from "@/components/ui/Container";
 import { OrderBkashCallbackClient } from "@/components/checkout/OrderBkashCallbackClient";
+
+export const metadata: Metadata = {
+  title: "Payment Verification",
+  robots: { index: false, follow: false },
+};
 
 export default function OrderBkashCallbackPage() {
   return (

@@ -1,6 +1,18 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { Role, type Prisma, type User } from "@prisma/client";
+import {
+  OrderStatus,
+  Role,
+  type Prisma,
+  type User,
+} from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+
+interface CustomerOrderStats {
+  totalOrders: number;
+  confirmedOrders: number;
+  cancelledOrders: number;
+  totalSpent: number;
+}
 
 export interface AdminCustomerItem {
   id: string;
@@ -57,7 +69,8 @@ export class CustomersService {
       orderBy: { createdAt: "desc" },
     });
 
-    return users.map((user) => this.toAdminCustomer(user));
+    const statsMap = await this.loadOrderStatsMap(users.map((u) => u.id));
+    return users.map((user) => this.toAdminCustomer(user, statsMap.get(user.id)));
   }
 
   async getCustomer(id: string): Promise<AdminCustomerItem> {
@@ -67,7 +80,8 @@ export class CustomersService {
     if (!user) {
       throw new NotFoundException("Customer not found.");
     }
-    return this.toAdminCustomer(user);
+    const statsMap = await this.loadOrderStatsMap([user.id]);
+    return this.toAdminCustomer(user, statsMap.get(user.id));
   }
 
   async setCustomerActive(
@@ -98,7 +112,8 @@ export class CustomersService {
       });
     });
 
-    return this.toAdminCustomer(updated);
+    const statsMap = await this.loadOrderStatsMap([updated.id]);
+    return this.toAdminCustomer(updated, statsMap.get(updated.id));
   }
 
   async unlockCustomer(id: string): Promise<AdminCustomerItem> {
@@ -117,10 +132,55 @@ export class CustomersService {
       },
     });
 
-    return this.toAdminCustomer(updated);
+    const statsMap = await this.loadOrderStatsMap([updated.id]);
+    return this.toAdminCustomer(updated, statsMap.get(updated.id));
   }
 
-  private toAdminCustomer(user: User): AdminCustomerItem {
+  private async loadOrderStatsMap(
+    userIds: string[]
+  ): Promise<Map<string, CustomerOrderStats>> {
+    const statsMap = new Map<string, CustomerOrderStats>();
+    if (userIds.length === 0) return statsMap;
+
+    const grouped = await this.prisma.order.groupBy({
+      by: ["userId", "status"],
+      where: { userId: { in: userIds } },
+      _count: { id: true },
+      _sum: { totalAmount: true },
+    });
+
+    for (const row of grouped) {
+      const current = statsMap.get(row.userId) ?? {
+        totalOrders: 0,
+        confirmedOrders: 0,
+        cancelledOrders: 0,
+        totalSpent: 0,
+      };
+      const count = row._count.id;
+      const amount = row._sum.totalAmount ?? 0;
+
+      current.totalOrders += count;
+      if (row.status === OrderStatus.CANCELLED) {
+        current.cancelledOrders += count;
+      } else if (
+        row.status === OrderStatus.PROCESSING ||
+        row.status === OrderStatus.HANDED_TO_DELIVERY ||
+        row.status === OrderStatus.COMPLETED
+      ) {
+        current.confirmedOrders += count;
+        current.totalSpent += amount;
+      }
+
+      statsMap.set(row.userId, current);
+    }
+
+    return statsMap;
+  }
+
+  private toAdminCustomer(
+    user: User,
+    stats?: CustomerOrderStats
+  ): AdminCustomerItem {
     const name = `${user.firstName} ${user.lastName}`.trim() || "Customer";
     const initials =
       `${user.firstName[0] ?? ""}${user.lastName[0] ?? ""}`.toUpperCase() ||
@@ -145,10 +205,10 @@ export class CustomersService {
       lockedUntil: isLocked ? user.lockedUntil : null,
       failedLoginAttempts: user.failedLoginAttempts,
       joinedAt: user.createdAt,
-      totalOrders: 0,
-      confirmedOrders: 0,
-      cancelledOrders: 0,
-      totalSpent: 0,
+      totalOrders: stats?.totalOrders ?? 0,
+      confirmedOrders: stats?.confirmedOrders ?? 0,
+      cancelledOrders: stats?.cancelledOrders ?? 0,
+      totalSpent: Math.round(stats?.totalSpent ?? 0),
     };
   }
 }

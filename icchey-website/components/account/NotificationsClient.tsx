@@ -1,38 +1,107 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, MessageSquare, Package, Shield } from "lucide-react";
 import {
-  INITIAL_NOTIFICATIONS,
-  type AccountNotification,
-} from "@/data/account";
+  Bell,
+  CheckCheck,
+  ImagePlus,
+  Loader2,
+  Package,
+  Shield,
+  Star,
+  Store,
+} from "lucide-react";
+import { type AppNotification } from "@/components/notifications/NotificationBell";
+import { apiRequest } from "@/lib/api";
+import { getNotificationsSocket } from "@/lib/notifications-socket";
 
-const CATEGORY_ICON = {
-  order: Package,
-  message: MessageSquare,
-  account: Shield,
+const TYPE_ICON = {
+  ORDER: Package,
+  STORE: Store,
+  REVIEW: Star,
+  AD: ImagePlus,
+  SUBSCRIPTION: Shield,
+  SYSTEM: Bell,
 };
 
+function formatTime(iso: string): string {
+  const diffSec = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  );
+  if (diffSec < 60) return "Just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hr ago`;
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function NotificationsClient() {
-  const [items, setItems] =
-    useState<AccountNotification[]>(INITIAL_NOTIFICATIONS);
+  const [items, setItems] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ notifications: AppNotification[]; unreadCount: number }>(
+      "/notifications?limit=50",
+      { method: "GET" }
+    )
+      .then((res) => {
+        if (!active) return;
+        setItems(res.notifications ?? []);
+        setUnreadCount(res.unreadCount ?? 0);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    const socket = getNotificationsSocket();
+    const onNew = (incoming: AppNotification) => {
+      if (!active) return;
+      setItems((prev) =>
+        prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]
+      );
+      setUnreadCount((prev) => prev + 1);
+    };
+    socket.on("notification:new", onNew);
+
+    return () => {
+      active = false;
+      socket.off("notification:new", onNew);
+    };
+  }, []);
 
   const visibleItems = useMemo(() => {
-    if (filter === "unread") return items.filter((item) => item.unread);
+    if (filter === "unread") return items.filter((item) => !item.isRead);
     return items;
   }, [items, filter]);
 
-  const unreadCount = items.filter((item) => item.unread).length;
-
   const markAllRead = () => {
-    setItems((prev) => prev.map((item) => ({ ...item, unread: false })));
+    setItems((prev) => prev.map((item) => ({ ...item, isRead: true })));
+    setUnreadCount(0);
+    apiRequest("/notifications/read-all", { method: "PATCH" }).catch(
+      () => undefined
+    );
   };
 
   const markOneRead = (id: string) => {
+    const target = items.find((n) => n.id === id);
+    if (!target || target.isRead) return;
     setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, unread: false } : item))
+      prev.map((item) => (item.id === id ? { ...item, isRead: true } : item))
+    );
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    apiRequest(`/notifications/${id}/read`, { method: "PATCH" }).catch(
+      () => undefined
     );
   };
 
@@ -90,52 +159,66 @@ export function NotificationsClient() {
       </div>
 
       <section className="w-full overflow-hidden border border-border bg-surface shadow-card">
-        {visibleItems.length === 0 ? (
+        {isLoading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-[13px] text-on-surface-muted">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>Loading notifications...</span>
+          </div>
+        ) : visibleItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
             <Bell className="h-6 w-6 text-on-surface-muted" strokeWidth={1.75} />
             <p className="text-[14px] text-on-surface-muted">
-              No unread notifications
+              {filter === "unread"
+                ? "No unread notifications"
+                : "No notifications yet"}
             </p>
           </div>
         ) : (
           <ul className="divide-y divide-border">
             {visibleItems.map((item) => {
-              const Icon = CATEGORY_ICON[item.category];
+              const Icon = TYPE_ICON[item.type] ?? Bell;
               return (
-                <li key={item.id}>
-                  <Link
-                    href={item.href}
-                    onClick={() => markOneRead(item.id)}
-                    className={`flex items-center gap-4 px-5 py-4 transition-colors hover:bg-surface-subtle/60 ${
-                      item.unread ? "bg-surface-subtle/35" : ""
-                    }`}
-                  >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-surface-subtle text-primary">
-                      <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    </span>
-
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={`text-[14px] leading-5 ${
-                          item.unread
-                            ? "font-semibold text-primary"
-                            : "font-medium text-on-surface"
-                        }`}
-                      >
-                        {item.title}
+                <li
+                  key={item.id}
+                  className={`flex items-start gap-3.5 px-5 py-4 transition-colors ${
+                    item.isRead ? "bg-surface" : "bg-accent-container/25"
+                  }`}
+                >
+                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center border border-border bg-surface text-primary">
+                    <Icon className="h-4 w-4" strokeWidth={1.75} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-semibold leading-5 text-primary">
+                      {item.href ? (
+                        <Link
+                          href={item.href}
+                          onClick={() => markOneRead(item.id)}
+                          className="hover:underline"
+                        >
+                          {item.title}
+                        </Link>
+                      ) : (
+                        item.title
+                      )}
+                    </p>
+                    {item.body && (
+                      <p className="mt-0.5 text-[13px] text-on-surface-muted">
+                        {item.body}
                       </p>
-                      <span className="text-[12px] text-on-surface-muted tabular-nums">
-                        {item.time}
-                      </span>
-                    </div>
-
-                    {item.unread && (
-                      <span
-                        aria-label="Unread"
-                        className="h-2.5 w-2.5 shrink-0 bg-accent"
-                      />
                     )}
-                  </Link>
+                    <p className="mt-1 text-[12px] text-on-surface-muted tabular-nums">
+                      {formatTime(item.createdAt)}
+                    </p>
+                  </div>
+                  {!item.isRead && (
+                    <button
+                      type="button"
+                      onClick={() => markOneRead(item.id)}
+                      className="shrink-0 cursor-pointer border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-primary hover:border-primary"
+                    >
+                      Mark Read
+                    </button>
+                  )}
                 </li>
               );
             })}

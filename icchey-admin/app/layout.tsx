@@ -11,9 +11,33 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Icchey Admin — Control Panel",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://admin.icchey.live"
+  ),
+  title: {
+    default: "Icchey Admin — Control Panel",
+    template: "%s",
+  },
   description:
-    "Manage categories, sellers, orders, hero ads, subscriptions, and live support on Icchey.",
+    "Manage categories, sellers, products, orders, hero ads, flash deals, promo codes, subscriptions, and live support on Icchey.",
+  applicationName: "Icchey Admin",
+  openGraph: {
+    type: "website",
+    siteName: "Icchey Admin",
+    title: "Icchey Admin — Control Panel",
+    description: "Icchey marketplace administration control panel.",
+    images: [{ url: "/logo.png", alt: "Icchey Admin" }],
+  },
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
+  },
 };
 
 export default function RootLayout({

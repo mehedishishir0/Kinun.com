@@ -72,6 +72,7 @@ export interface FlashDealProduct {
 export interface CollectionProduct {
   id: string;
   seller: string;
+  isOfficial?: boolean;
   title: string;
   image: string;
   images: string[];

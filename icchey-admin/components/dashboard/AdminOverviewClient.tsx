@@ -109,7 +109,7 @@ export function AdminOverviewClient() {
               margin={{ top: 10, right: 12, left: -2, bottom: 0 }}
             >
               <defs>
-                <linearGradient id="kinunAdminFill" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id="iccheyAdminFill" x1="0" y1="0" x2="0" y2="1">
                   <stop
                     offset="5%"
                     stopColor="var(--color-primary)"
@@ -151,7 +151,7 @@ export function AdminOverviewClient() {
                 dataKey="gmv"
                 stroke="var(--color-primary)"
                 strokeWidth={2.25}
-                fill="url(#kinunAdminFill)"
+                fill="url(#iccheyAdminFill)"
                 activeDot={{
                   r: 5,
                   fill: "var(--color-accent)",
