@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { formatTaka, useCart } from "@/components/cart/CartContext";
 import { ProductCardSkeleton } from "@/components/ui/ProductCardSkeleton";
+import { recordSearchInterest } from "@/lib/interest-tracker";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
@@ -416,7 +417,12 @@ export function AllProductsClient() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (categoryKey) params.set("category", categoryKey);
-    if (debouncedQuery.trim()) params.set("q", debouncedQuery.trim());
+    if (debouncedQuery.trim()) {
+      params.set("q", debouncedQuery.trim());
+      if (debouncedQuery.trim().length >= 2) {
+        recordSearchInterest(debouncedQuery.trim());
+      }
+    }
     if (sortBy !== "featured") params.set("sort", sortBy);
     const nextUrl = params.toString()
       ? `${pathname}?${params.toString()}`
@@ -450,7 +456,12 @@ export function AllProductsClient() {
       params.set("page", String(page));
       params.set("limit", String(PAGE_LIMIT));
       if (categoryKey) params.set("category", categoryKey);
-      if (debouncedQuery.trim()) params.set("q", debouncedQuery.trim());
+      if (debouncedQuery.trim()) {
+      params.set("q", debouncedQuery.trim());
+      if (debouncedQuery.trim().length >= 2) {
+        recordSearchInterest(debouncedQuery.trim());
+      }
+    }
       if (debouncedMinPrice.trim())
         params.set("minPrice", debouncedMinPrice.trim());
       if (debouncedMaxPrice.trim())

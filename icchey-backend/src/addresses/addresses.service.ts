@@ -6,6 +6,7 @@ import {
   PromoStatus,
 } from "@prisma/client";
 import { CartService } from "../cart/cart.service";
+import { getCustomerRiskForCheckout } from "../orders/customer-risk.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { isPromoExpired } from "../promo-codes/promo-codes.service";
 import { SettingsService } from "../settings/settings.service";
@@ -362,7 +363,13 @@ export class AddressesService {
       selectedItems.length === 0 ? 0 : freeShipping ? 0 : baseShippingFee;
     const totalPayable = Math.max(0, subtotal - discountAmount + shippingFee);
     const settings = await this.settingsService.getPlatformSettings();
-    const requireCodDeliveryAdvance = settings.requireCodDeliveryAdvance;
+    const customerRisk = await getCustomerRiskForCheckout(
+      this.prisma,
+      userId,
+      selectedAddress?.phone
+    );
+    const requireCodDeliveryAdvance =
+      settings.requireCodDeliveryAdvance || customerRisk.requiresCodAdvance;
     const codAdvanceAmount =
       requireCodDeliveryAdvance && shippingFee > 0 ? shippingFee : 0;
     const codDueAmount = Math.max(0, totalPayable - codAdvanceAmount);
@@ -385,6 +392,7 @@ export class AddressesService {
       requireCodDeliveryAdvance,
       codAdvanceAmount: Math.round(codAdvanceAmount),
       codDueAmount: Math.round(codDueAmount),
+      customerRisk,
     };
   }
 }

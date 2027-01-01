@@ -20,6 +20,11 @@ export class PlaceOrderDto {
   @IsString()
   @MaxLength(50)
   promoCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  incompleteSessionKey?: string;
 }
 
 export class ExecuteOrderBkashDto {

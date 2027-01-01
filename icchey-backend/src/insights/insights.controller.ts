@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -22,6 +24,11 @@ import {
 import { Roles } from "../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../common/guards/roles.guard";
+import {
+  UpdateIncompleteCheckoutDto,
+  UpsertIncompleteCheckoutDto,
+} from "./dto/incomplete-checkout.dto";
+import { SendCartReminderDto } from "./dto/send-cart-reminder.dto";
 import { SendFollowUpDto } from "./dto/send-follow-up.dto";
 import { InsightsService } from "./insights.service";
 
@@ -81,6 +88,87 @@ export class InsightsController {
   @Roles(Role.ADMIN)
   async sendFollowUp(@Body() dto: SendFollowUpDto) {
     return this.insightsService.sendFollowUp(dto);
+  }
+
+  // ==================== ABANDONED CARTS ====================
+
+  @Get("admin/insights/abandoned-carts")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async getAbandonedCarts(
+    @Query("minHours") minHours?: string,
+    @Query("limit") limit?: string
+  ) {
+    const carts = await this.insightsService.getAbandonedCarts({
+      minHours: minHours !== undefined ? Number(minHours) : 1,
+      limit: limit ? Number(limit) : 50,
+    });
+    return { carts };
+  }
+
+  @Post("admin/insights/abandoned-carts/follow-up")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async sendCartReminder(@Body() dto: SendCartReminderDto) {
+    return this.insightsService.sendCartReminder(dto);
+  }
+
+  // ==================== INCOMPLETE CHECKOUTS ====================
+
+  @Post("checkout/incomplete")
+  @HttpCode(HttpStatus.OK)
+  async upsertIncompleteCheckout(
+    @Body() dto: UpsertIncompleteCheckoutDto,
+    @Req() request: Request
+  ) {
+    const customerId = await this.resolveOptionalCustomerId(request);
+    return this.insightsService.upsertIncompleteCheckout(dto, customerId);
+  }
+
+  @Get("admin/insights/incomplete-checkouts")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async listIncompleteCheckouts(
+    @Query("status") status?: string,
+    @Query("limit") limit?: string
+  ) {
+    return this.insightsService.listIncompleteCheckouts({
+      status,
+      limit: limit ? Number(limit) : 60,
+    });
+  }
+
+  @Patch("admin/insights/incomplete-checkouts/:id")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async updateIncompleteCheckout(
+    @Param("id") id: string,
+    @Body() dto: UpdateIncompleteCheckoutDto
+  ) {
+    const checkout = await this.insightsService.updateIncompleteCheckout(id, dto);
+    return { checkout };
+  }
+
+  // ==================== SEARCH ANALYTICS ====================
+
+  @Get("admin/insights/searches")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async getSearchAnalytics(
+    @Query("mode") mode?: string,
+    @Query("limit") limit?: string
+  ) {
+    return this.insightsService.getSearchAnalytics({
+      mode,
+      limit: limit ? Number(limit) : 60,
+    });
+  }
+
+  @Delete("admin/insights/searches/:id")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  async deleteSearchLog(@Param("id") id: string) {
+    return this.insightsService.deleteSearchLog(id);
   }
 
   private async resolveOptionalCustomerId(

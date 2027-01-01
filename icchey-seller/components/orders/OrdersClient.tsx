@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
+import { OrderInvoiceModal } from "./OrderInvoiceModal";
 
 type OrderStatus =
   | "PENDING"
@@ -127,6 +128,7 @@ export function OrdersClient() {
   const [activeTab, setActiveTab] = useState<"ALL" | OrderStatus>("ALL");
   const [query, setQuery] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null);
   const [toast, setToast] = useState<{
     tone: "success" | "error";
     message: string;
@@ -179,6 +181,11 @@ export function OrdersClient() {
   const selectedOrder = useMemo(
     () => orders.find((o) => o.id === selectedOrderId) ?? null,
     [orders, selectedOrderId]
+  );
+
+  const invoiceOrder = useMemo(
+    () => orders.find((o) => o.id === invoiceOrderId) ?? null,
+    [orders, invoiceOrderId]
   );
 
   const handleStatusUpdate = async (
@@ -340,14 +347,26 @@ export function OrdersClient() {
                         </span>
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedOrderId(order.id)}
-                          aria-label={`View order ${order.orderNumber}`}
-                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary hover:bg-primary hover:text-on-primary"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceOrderId(order.id)}
+                            aria-label={`Print invoice ${order.orderNumber}`}
+                            title="Print Invoice / Parcel Label"
+                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary hover:bg-primary hover:text-on-primary"
+                          >
+                            <Printer className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrderId(order.id)}
+                            aria-label={`View order ${order.orderNumber}`}
+                            title="View Details"
+                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary hover:bg-primary hover:text-on-primary"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -387,11 +406,11 @@ export function OrdersClient() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => setInvoiceOrderId(selectedOrder.id)}
                   className="inline-flex h-8 cursor-pointer items-center gap-1 border border-border px-2.5 text-[12px] font-medium text-primary hover:border-primary"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  <span>Print</span>
+                  <span>Invoice</span>
                 </button>
                 <button
                   type="button"
@@ -669,6 +688,13 @@ export function OrdersClient() {
             </div>
           </div>
         </div>
+      )}
+
+      {invoiceOrder && (
+        <OrderInvoiceModal
+          order={invoiceOrder}
+          onClose={() => setInvoiceOrderId(null)}
+        />
       )}
 
       {toast && (

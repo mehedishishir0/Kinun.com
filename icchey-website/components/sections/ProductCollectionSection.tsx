@@ -6,6 +6,7 @@ import { ArrowRight, Loader2, Package, RefreshCw } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductCardSkeleton } from "@/components/ui/ProductCardSkeleton";
+import { getGuestInterestQueryParams } from "@/lib/interest-tracker";
 import type { CollectionProduct, CollectionTabKey } from "@/types/marketplace";
 
 const API_BASE_URL =
@@ -17,6 +18,16 @@ const COLLECTION_TABS: { key: CollectionTabKey; label: string }[] = [
   { key: "best-sellers", label: "Best Sellers" },
   { key: "new-arrivals", label: "New Arrivals" },
 ];
+
+function buildFeedUrl(tab: CollectionTabKey, page: number, limit: number): string {
+  if (tab === "trending") {
+    const params = getGuestInterestQueryParams();
+    params.set("page", String(page));
+    params.set("limit", String(limit));
+    return `${API_BASE_URL}/products/for-you?${params.toString()}`;
+  }
+  return `${API_BASE_URL}/products/feed?tab=${tab}&page=${page}&limit=${limit}`;
+}
 
 const INITIAL_BATCH_SIZE = 8;
 const LOAD_MORE_BATCH_SIZE = 8;
@@ -121,10 +132,11 @@ export function ProductCollectionSection() {
       const limit = reset ? INITIAL_BATCH_SIZE : LOAD_MORE_BATCH_SIZE;
 
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/products/feed?tab=${tab}&page=${page}&limit=${limit}`,
-          { method: "GET", signal: controller.signal }
-        );
+        const response = await fetch(buildFeedUrl(tab, page, limit), {
+          method: "GET",
+          credentials: tab === "trending" ? "include" : "omit",
+          signal: controller.signal,
+        });
         if (!response.ok) {
           throw new Error("Could not load products.");
         }
@@ -176,8 +188,12 @@ export function ProductCollectionSection() {
     (async () => {
       try {
         const response = await fetch(
-          `${API_BASE_URL}/products/feed?tab=${activeTab}&page=1&limit=${INITIAL_BATCH_SIZE}`,
-          { method: "GET", signal: controller.signal }
+          buildFeedUrl(activeTab, 1, INITIAL_BATCH_SIZE),
+          {
+            method: "GET",
+            credentials: activeTab === "trending" ? "include" : "omit",
+            signal: controller.signal,
+          }
         );
         if (!response.ok) {
           throw new Error("Could not load products.");

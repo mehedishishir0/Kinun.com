@@ -10,21 +10,27 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from "@nestjs/common";
 import { Role } from "@prisma/client";
+import type { Request } from "express";
 import type { JwtPayload } from "../auth/interfaces/auth.interface";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { Roles } from "../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../common/guards/roles.guard";
+import { InsightsService } from "../insights/insights.service";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { ProductsService } from "./products.service";
 
 @Controller()
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(
+    private readonly productsService: ProductsService,
+    private readonly insightsService: InsightsService
+  ) {}
 
   @Get("seller/products")
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -161,9 +167,11 @@ export class ProductsController {
     @Query("minRating") minRating?: string,
     @Query("sort") sort?: string,
     @Query("page") page?: string,
-    @Query("limit") limit?: string
+    @Query("limit") limit?: string,
+    @Req() request?: Request
   ) {
-    return this.productsService.getPublicProductFeed({
+    const pageNum = page ? Number(page) : 1;
+    const result = await this.productsService.getPublicProductFeed({
       tab,
       category,
       store,
@@ -175,6 +183,22 @@ export class ProductsController {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
+
+    if (q && q.trim().length >= 2 && pageNum === 1 && !store) {
+      const clientKey =
+        (request?.headers["x-forwarded-for"] as string | undefined)
+          ?.split(",")[0]
+          ?.trim() ||
+        request?.ip ||
+        "guest";
+      this.insightsService.trackSearchQuery(
+        q,
+        result.total ?? result.items.length,
+        clientKey
+      );
+    }
+
+    return result;
   }
 
   @Get("products/search/suggestions")
@@ -187,6 +211,51 @@ export class ProductsController {
       q ?? "",
       limit ? Number(limit) : 6
     );
+  }
+
+  @Get("products/for-you")
+  @Header("Cache-Control", "no-store")
+  async getForYouFeed(
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+    @Query("cats") cats?: string,
+    @Query("q") q?: string,
+    @Req() request?: Request
+  ) {
+    const customerId = request
+      ? await this.productsService.resolveOptionalCustomerId(request)
+      : null;
+    const guestCategories = (cats ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 8);
+    const guestKeywords = (q ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s.length >= 2)
+      .slice(0, 6);
+
+    return this.productsService.getForYouFeed({
+      userId: customerId,
+      guestCategories,
+      guestKeywords,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 8,
+    });
+  }
+
+  @Get("products/:slug/related")
+  @Header("Cache-Control", "no-store")
+  async getRelatedProducts(
+    @Param("slug") slug: string,
+    @Query("limit") limit?: string
+  ) {
+    const items = await this.productsService.getRelatedProducts(
+      slug,
+      limit ? Number(limit) : 8
+    );
+    return { items };
   }
 
   @Get("products/:slug")

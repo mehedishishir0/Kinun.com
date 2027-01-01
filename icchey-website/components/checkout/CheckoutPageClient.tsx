@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -91,6 +92,13 @@ interface CheckoutPreviewResponse {
   requireCodDeliveryAdvance?: boolean;
   codAdvanceAmount?: number;
   codDueAmount?: number;
+  customerRisk?: {
+    level: "NEW" | "LOW" | "MEDIUM" | "HIGH";
+    label: string;
+    codBlocked: boolean;
+    requiresCodAdvance: boolean;
+    reason: string | null;
+  };
 }
 
 export function CheckoutPageClient() {
@@ -113,6 +121,64 @@ export function CheckoutPageClient() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [isAddressPickerOpen, setIsAddressPickerOpen] = useState(false);
+  const checkoutSessionKeyRef = useRef<string>("");
+
+  const getCheckoutSessionKey = useCallback((): string => {
+    if (checkoutSessionKeyRef.current) return checkoutSessionKeyRef.current;
+    try {
+      const stored = window.sessionStorage.getItem("icchey_checkout_session_key");
+      if (stored && stored.length >= 8) {
+        checkoutSessionKeyRef.current = stored;
+        return stored;
+      }
+      const generated =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? `chk-${crypto.randomUUID()}`
+          : `chk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      window.sessionStorage.setItem("icchey_checkout_session_key", generated);
+      checkoutSessionKeyRef.current = generated;
+      return generated;
+    } catch {
+      const fallback = `chk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      checkoutSessionKeyRef.current = fallback;
+      return fallback;
+    }
+  }, []);
+
+  // Silent debounced incomplete-checkout capture for drop-off recovery
+  useEffect(() => {
+    if (!user || !preview || preview.items.length === 0) return;
+    const addr = preview.selectedAddress;
+    const timer = window.setTimeout(() => {
+      const sessionKey = getCheckoutSessionKey();
+      void apiRequest("/checkout/incomplete", {
+        method: "POST",
+        body: JSON.stringify({
+          sessionKey,
+          customerName: addr?.recipient || `${user.firstName} ${user.lastName}`.trim(),
+          phone: addr?.phone || user.phone || undefined,
+          email: user.email,
+          district: addr?.district || undefined,
+          upazila: addr?.upazila || undefined,
+          street: addr?.street || undefined,
+          paymentMethod,
+          promoCode: preview.promo?.valid ? preview.promo.code : undefined,
+          subtotal: preview.subtotal,
+          deliveryFee: preview.shippingFee,
+          totalAmount: preview.totalPayable,
+          items: preview.items.slice(0, 20).map((item) => ({
+            productId: item.productId,
+            slug: item.slug,
+            title: item.title,
+            image: item.image,
+            qty: item.quantity,
+            unitPrice: item.unitPrice,
+          })),
+        }),
+      }).catch(() => undefined);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [getCheckoutSessionKey, paymentMethod, preview, user]);
 
   const loadPreview = useCallback(
     async (addressId: string, promoCode: string, quiet = false) => {
@@ -134,6 +200,9 @@ export function CheckoutPageClient() {
         setLoadError(null);
         if (res.selectedAddress && res.selectedAddress.id !== addressId) {
           setSelectedAddressId(res.selectedAddress.id);
+        }
+        if (res.customerRisk?.codBlocked) {
+          setPaymentMethod("BKASH");
         }
         return res;
       } catch (err) {
@@ -172,6 +241,9 @@ export function CheckoutPageClient() {
         setLoadError(null);
         if (res.selectedAddress && res.selectedAddress.id !== initialAddressId) {
           setSelectedAddressId(res.selectedAddress.id);
+        }
+        if (res.customerRisk?.codBlocked) {
+          setPaymentMethod("BKASH");
         }
       } catch (err) {
         if (!active) return;
@@ -265,6 +337,7 @@ export function CheckoutPageClient() {
           addressId: preview.selectedAddress.id,
           paymentMethod,
           promoCode: preview.promo?.valid ? preview.promo.code : undefined,
+          incompleteSessionKey: getCheckoutSessionKey(),
         }),
       });
 
@@ -273,6 +346,12 @@ export function CheckoutPageClient() {
         return;
       }
 
+      try {
+        window.sessionStorage.removeItem("icchey_checkout_session_key");
+        checkoutSessionKeyRef.current = "";
+      } catch {
+        // ignore storage errors
+      }
       await refreshCart();
       router.push(`/checkout/success?order=${encodeURIComponent(res.groupCode)}`);
     } catch (err) {
@@ -682,30 +761,37 @@ export function CheckoutPageClient() {
               <div className="grid grid-cols-1 gap-2">
                 <button
                   type="button"
+                  disabled={Boolean(preview.customerRisk?.codBlocked)}
                   onClick={() => setPaymentMethod("COD")}
                   aria-pressed={paymentMethod === "COD"}
-                  className={`flex cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors ${
+                  className={`flex items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
                     paymentMethod === "COD"
-                      ? "border-2 border-primary bg-surface"
-                      : "border border-border bg-surface hover:border-primary"
+                      ? "cursor-pointer border-2 border-primary bg-surface"
+                      : "cursor-pointer border border-border bg-surface hover:border-primary"
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
                     <Banknote className="h-4 w-4 shrink-0 text-primary" />
                     <span className="flex flex-col">
                       <span className="text-[13px] font-semibold text-primary">
-                        {preview.requireCodDeliveryAdvance && preview.shippingFee > 0
-                          ? "Cash on Delivery (Delivery Charge Advance)"
-                          : "Cash on Delivery"}
+                        {preview.customerRisk?.codBlocked
+                          ? "Cash on Delivery (Unavailable)"
+                          : preview.requireCodDeliveryAdvance &&
+                              preview.shippingFee > 0
+                            ? "Cash on Delivery (Delivery Charge Advance)"
+                            : "Cash on Delivery"}
                       </span>
                       <span className="text-[11px] text-on-surface-muted">
-                        {preview.requireCodDeliveryAdvance && preview.shippingFee > 0
-                          ? `Pay delivery charge (${formatTaka(preview.shippingFee)}) via bKash now, rest (${formatTaka(preview.codDueAmount ?? preview.totalPayable - preview.shippingFee)}) on delivery`
-                          : "Pay when you receive your order"}
+                        {preview.customerRisk?.codBlocked
+                          ? "Full advance payment via bKash is required for this order."
+                          : preview.requireCodDeliveryAdvance &&
+                              preview.shippingFee > 0
+                            ? `Pay delivery charge (${formatTaka(preview.shippingFee)}) via bKash now, rest (${formatTaka(preview.codDueAmount ?? preview.totalPayable - preview.shippingFee)}) on delivery`
+                            : "Pay when you receive your order"}
                       </span>
                     </span>
                   </span>
-                  {paymentMethod === "COD" && (
+                  {paymentMethod === "COD" && !preview.customerRisk?.codBlocked && (
                     <Check className="h-4 w-4 shrink-0 text-primary" />
                   )}
                 </button>
@@ -737,6 +823,21 @@ export function CheckoutPageClient() {
                 </button>
               </div>
             </div>
+
+            {preview.customerRisk?.codBlocked && preview.customerRisk.reason && (
+              <div className="border border-error/40 bg-error-container px-3 py-2.5 text-[12px] font-medium text-error-text">
+                {preview.customerRisk.reason}
+              </div>
+            )}
+
+            {!preview.customerRisk?.codBlocked &&
+              preview.customerRisk?.requiresCodAdvance &&
+              preview.customerRisk.reason &&
+              preview.shippingFee > 0 && (
+                <div className="border border-accent/50 bg-accent-container px-3 py-2 text-[12px] font-medium text-primary">
+                  {preview.customerRisk.reason}
+                </div>
+              )}
 
             {paymentMethod === "COD" &&
               preview.requireCodDeliveryAdvance &&

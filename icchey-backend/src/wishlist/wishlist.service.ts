@@ -1,11 +1,26 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
-import { FlashDealStatus, ProductStatus, StoreStatus } from "@prisma/client";
+import { ConfigService } from "@nestjs/config";
+import {
+  FlashDealStatus,
+  NotificationType,
+  ProductStatus,
+  StoreStatus,
+} from "@prisma/client";
+import { MailService } from "../mail/mail.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { WishlistTargetDto } from "./dto/wishlist.dto";
+
+const STOCK_ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+function formatTaka(amount: number): string {
+  return `৳${new Intl.NumberFormat("en-IN").format(Math.max(0, Math.round(amount)))}`;
+}
 
 export interface SafeWishlistItem {
   id: string;
@@ -30,7 +45,157 @@ export interface WishlistResponse {
 
 @Injectable()
 export class WishlistService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(WishlistService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly mailService: MailService,
+    private readonly config: ConfigService
+  ) {}
+
+  private getWebsiteBaseUrl(): string {
+    const explicit = this.config.get<string>("WEBSITE_URL")?.trim();
+    if (explicit) return explicit.replace(/\/$/, "");
+    const corsOrigin = this.config.get<string>("CORS_ORIGIN") ?? "";
+    const first = corsOrigin
+      .split(",")
+      .map((s) => s.trim())
+      .find((s) => s.length > 0);
+    return (first || "http://localhost:3000").replace(/\/$/, "");
+  }
+
+  /**
+   * Non-blocking alert fan-out for users who saved a product in their wishlist.
+   * Triggers on meaningful price drop (including flash deal approval) or stock
+   * returning from 0 to >0. Built-in per-user dedupe prevents duplicate spam.
+   */
+  notifyWishlistAlertsForProduct(input: {
+    productId: string;
+    slug: string;
+    title: string;
+    image: string | null;
+    prevMinPrice: number;
+    newMinPrice: number;
+    prevStock: number;
+    newStock: number;
+    source: "PRODUCT_UPDATE" | "FLASH_DEAL";
+  }): void {
+    const isPriceDrop =
+      input.prevMinPrice > 0 &&
+      input.newMinPrice > 0 &&
+      input.newMinPrice < input.prevMinPrice;
+    const isBackInStock = input.prevStock <= 0 && input.newStock > 0;
+
+    if (!isPriceDrop && !isBackInStock) return;
+
+    void this.dispatchWishlistAlerts(input, isPriceDrop, isBackInStock).catch(
+      (err) => {
+        this.logger.warn(
+          `Wishlist alert dispatch failed for ${input.productId}: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+      }
+    );
+  }
+
+  private async dispatchWishlistAlerts(
+    input: {
+      productId: string;
+      slug: string;
+      title: string;
+      image: string | null;
+      prevMinPrice: number;
+      newMinPrice: number;
+      prevStock: number;
+      newStock: number;
+      source: "PRODUCT_UPDATE" | "FLASH_DEAL";
+    },
+    isPriceDrop: boolean,
+    isBackInStock: boolean
+  ): Promise<void> {
+    const rows = await this.prisma.wishlistItem.findMany({
+      where: {
+        productId: input.productId,
+        user: { isActive: true },
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+          },
+        },
+      },
+    });
+
+    if (rows.length === 0) return;
+
+    const now = new Date();
+    const productHref = `/products/${input.slug}`;
+    const productUrl = `${this.getWebsiteBaseUrl()}${productHref}`;
+    const priceText = formatTaka(input.newMinPrice);
+    const oldPriceText =
+      input.prevMinPrice > input.newMinPrice
+        ? formatTaka(input.prevMinPrice)
+        : null;
+
+    for (const row of rows) {
+      const shouldSendPriceDrop =
+        isPriceDrop &&
+        (row.lastAlertPrice === null || input.newMinPrice < row.lastAlertPrice);
+      const shouldSendBackInStock =
+        isBackInStock &&
+        (!row.lastStockAlertAt ||
+          now.getTime() - row.lastStockAlertAt.getTime() >=
+            STOCK_ALERT_COOLDOWN_MS);
+
+      if (!shouldSendPriceDrop && !shouldSendBackInStock) continue;
+
+      const kind: "PRICE_DROP" | "BACK_IN_STOCK" = shouldSendPriceDrop
+        ? "PRICE_DROP"
+        : "BACK_IN_STOCK";
+
+      this.notifications.notifyUser({
+        userId: row.user.id,
+        type: NotificationType.SYSTEM,
+        title:
+          kind === "PRICE_DROP"
+            ? input.source === "FLASH_DEAL"
+              ? `Flash Deal: ${input.title}`
+              : `Price dropped: ${input.title}`
+            : `Back in stock: ${input.title}`,
+        body:
+          kind === "PRICE_DROP" && oldPriceText
+            ? `Now ${priceText} (was ${oldPriceText}). Grab it before it sells out!`
+            : `Good news! ${input.title} is available again at ${priceText}.`,
+        href: productHref,
+      });
+
+      this.mailService
+        .sendWishlistAlertEmail({
+          to: row.user.email,
+          firstName: row.user.firstName,
+          kind,
+          productTitle: input.title,
+          productImage: input.image,
+          productUrl,
+          priceText,
+          oldPriceText,
+        })
+        .catch(() => undefined);
+
+      await this.prisma.wishlistItem.update({
+        where: { id: row.id },
+        data: {
+          ...(shouldSendPriceDrop ? { lastAlertPrice: input.newMinPrice } : {}),
+          ...(shouldSendBackInStock ? { lastStockAlertAt: now } : {}),
+        },
+      });
+    }
+  }
 
   async getWishlist(userId: string): Promise<WishlistResponse> {
     const now = new Date();

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
+import { OrderInvoiceModal } from "./OrderInvoiceModal";
 
 type AdminOrderStatus =
   | "PENDING"
@@ -38,6 +39,26 @@ interface AdminOrderItem {
   isFlashDeal: boolean;
   variants: Record<string, string>;
 }
+
+interface CustomerRiskSummary {
+  level: "NEW" | "LOW" | "MEDIUM" | "HIGH";
+  label: string;
+  successRate: number | null;
+  completedCount: number;
+  cancelledCount: number;
+  activeCount: number;
+  resolvedCount: number;
+  totalOrders: number;
+  codBlocked: boolean;
+  requiresCodAdvance: boolean;
+}
+
+const RISK_BADGE_CLASSES: Record<CustomerRiskSummary["level"], string> = {
+  NEW: "border border-border bg-surface-subtle text-on-surface-muted",
+  LOW: "border border-success/30 bg-success-container text-success-text",
+  MEDIUM: "border border-accent/60 bg-accent-container text-primary",
+  HIGH: "border border-error/40 bg-error-container text-error-text",
+};
 
 interface AdminOrderRow {
   id: string;
@@ -63,6 +84,7 @@ interface AdminOrderRow {
   street: string;
   addressLabel: string;
   items: AdminOrderItem[];
+  customerRisk?: CustomerRiskSummary;
   createdAt: string;
   updatedAt: string;
 }
@@ -119,6 +141,7 @@ export function AdminOrdersClient() {
   const [sellerFilter, setSellerFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null);
   const [toast, setToast] = useState<{
     tone: "success" | "error";
     message: string;
@@ -179,6 +202,11 @@ export function AdminOrdersClient() {
   const selectedOrder = useMemo(
     () => orders.find((o) => o.id === selectedOrderId) ?? null,
     [orders, selectedOrderId]
+  );
+
+  const invoiceOrder = useMemo(
+    () => orders.find((o) => o.id === invoiceOrderId) ?? null,
+    [orders, invoiceOrderId]
   );
 
   const updateOrderStatus = async (
@@ -329,7 +357,20 @@ export function AdminOrdersClient() {
                       <p className="font-medium text-on-surface">
                         {order.customerName}
                       </p>
-                      <p className="text-[12px] text-on-surface-muted">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[12px] text-on-surface-muted tabular-nums">
+                          {order.customerPhone}
+                        </span>
+                        {order.customerRisk && (
+                          <span
+                            title={`${order.customerRisk.completedCount} delivered · ${order.customerRisk.cancelledCount} cancelled/returned`}
+                            className={`inline-flex px-1.5 py-0.5 text-[10px] font-semibold leading-3 ${RISK_BADGE_CLASSES[order.customerRisk.level]}`}
+                          >
+                            {order.customerRisk.label}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-on-surface-muted">
                         {order.upazila}, {order.district}
                       </p>
                     </td>
@@ -362,14 +403,26 @@ export function AdminOrdersClient() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedOrderId(order.id)}
-                        aria-label={`View ${order.orderNumber}`}
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary hover:bg-primary hover:text-on-primary"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceOrderId(order.id)}
+                          aria-label={`Print invoice ${order.orderNumber}`}
+                          title="Print Invoice / Parcel Label"
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary hover:bg-primary hover:text-on-primary"
+                        >
+                          <Printer className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrderId(order.id)}
+                          aria-label={`View ${order.orderNumber}`}
+                          title="View Details"
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-primary hover:border-primary hover:bg-primary hover:text-on-primary"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -409,11 +462,11 @@ export function AdminOrdersClient() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => setInvoiceOrderId(selectedOrder.id)}
                   className="inline-flex h-8 cursor-pointer items-center gap-1 border border-border px-2.5 text-[12px] font-medium text-primary hover:border-primary"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  <span>Print</span>
+                  <span>Invoice</span>
                 </button>
                 <button
                   type="button"
@@ -444,6 +497,24 @@ export function AdminOrdersClient() {
                   <p className="text-[12px] font-medium text-on-surface tabular-nums">
                     {selectedOrder.customerPhone}
                   </p>
+                  {selectedOrder.customerRisk && (
+                    <div className="mt-1.5 flex flex-col gap-1">
+                      <span
+                        className={`inline-flex w-fit px-2 py-0.5 text-[10px] font-semibold ${RISK_BADGE_CLASSES[selectedOrder.customerRisk.level]}`}
+                      >
+                        {selectedOrder.customerRisk.label}
+                      </span>
+                      <span className="text-[11px] text-on-surface-muted tabular-nums">
+                        {selectedOrder.customerRisk.completedCount} delivered ·{" "}
+                        {selectedOrder.customerRisk.cancelledCount} cancelled/returned
+                        {selectedOrder.customerRisk.codBlocked
+                          ? " · COD auto-blocked"
+                          : selectedOrder.customerRisk.requiresCodAdvance
+                            ? " · Advance required"
+                            : ""}
+                      </span>
+                    </div>
+                  )}
                   <p className="mt-1 leading-5 text-on-surface-muted">
                     {selectedOrder.street}
                     <br />
@@ -690,6 +761,13 @@ export function AdminOrdersClient() {
             </div>
           </div>
         </div>
+      )}
+
+      {invoiceOrder && (
+        <OrderInvoiceModal
+          order={invoiceOrder}
+          onClose={() => setInvoiceOrderId(null)}
+        />
       )}
 
       {toast && (

@@ -16,6 +16,7 @@ import {
 import { MailService } from "../mail/mail.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { WishlistService } from "../wishlist/wishlist.service";
 import type { CreateFlashCampaignDto } from "./dto/create-flash-campaign.dto";
 import type {
   SubmitFlashDealItemDto,
@@ -82,7 +83,8 @@ export class FlashDealsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mailService: MailService,
-    private readonly notifications: NotificationsService
+    private readonly notifications: NotificationsService,
+    private readonly wishlistService: WishlistService
   ) {}
 
   private notifySellersOfCampaign(campaign: FlashCampaign): void {
@@ -445,7 +447,10 @@ export class FlashDealsService {
 
     const product = await this.prisma.product.findUnique({
       where: { id: dto.productId },
-      include: { variants: { select: { price: true, stock: true } } },
+      include: {
+        variants: { select: { price: true, salePrice: true, stock: true } },
+        images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } },
+      },
     });
     if (!product) {
       throw new NotFoundException("Product not found.");
@@ -483,6 +488,27 @@ export class FlashDealsService {
     });
 
     this.invalidateCache();
+    if (campaign.endAt > new Date()) {
+      const effectivePrices = product.variants
+        .map((v) =>
+          v.salePrice !== null && v.salePrice > 0 ? v.salePrice : v.price
+        )
+        .filter((p) => p > 0);
+      const prevMin =
+        effectivePrices.length > 0 ? Math.min(...effectivePrices) : originalPrice;
+      const totalStock = product.variants.reduce((sum, v) => sum + v.stock, 0);
+      this.wishlistService.notifyWishlistAlertsForProduct({
+        productId: product.id,
+        slug: product.slug,
+        title: product.title,
+        image: product.images[0]?.url ?? null,
+        prevMinPrice: prevMin,
+        newMinPrice: dto.flashPrice,
+        prevStock: totalStock,
+        newStock: totalStock,
+        source: "FLASH_DEAL",
+      });
+    }
     return created;
   }
 
@@ -490,11 +516,14 @@ export class FlashDealsService {
     const existing = await this.prisma.flashDealItem.findUnique({
       where: { id: itemId },
       include: {
-        campaign: { select: { id: true, title: true, maxSlots: true } },
+        campaign: { select: { id: true, title: true, maxSlots: true, endAt: true } },
         product: {
           select: {
+            id: true,
+            slug: true,
             title: true,
-            variants: { select: { price: true } },
+            images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } },
+            variants: { select: { price: true, salePrice: true, stock: true } },
           },
         },
         store: {
@@ -552,6 +581,41 @@ export class FlashDealsService {
     });
 
     this.invalidateCache();
+
+    // Non-blocking wishlist price-drop alert when approved or flash price drops
+    if (
+      nextStatus === FlashDealStatus.APPROVED &&
+      existing.campaign.endAt > new Date() &&
+      (existing.status !== FlashDealStatus.APPROVED ||
+        updated.flashPrice < existing.flashPrice)
+    ) {
+      const effPrices = existing.product.variants
+        .map((v) =>
+          v.salePrice !== null && v.salePrice > 0 ? v.salePrice : v.price
+        )
+        .filter((p) => p > 0);
+      const prevMin =
+        existing.status === FlashDealStatus.APPROVED
+          ? existing.flashPrice
+          : effPrices.length > 0
+            ? Math.min(...effPrices)
+            : getBaseOriginalPrice(existing.product.variants);
+      const totalStock = existing.product.variants.reduce(
+        (sum, v) => sum + v.stock,
+        0
+      );
+      this.wishlistService.notifyWishlistAlertsForProduct({
+        productId: existing.product.id,
+        slug: existing.product.slug,
+        title: existing.product.title,
+        image: existing.product.images[0]?.url ?? null,
+        prevMinPrice: prevMin,
+        newMinPrice: updated.flashPrice,
+        prevStock: totalStock,
+        newStock: totalStock,
+        source: "FLASH_DEAL",
+      });
+    }
 
     // Non-blocking email notification
     if (

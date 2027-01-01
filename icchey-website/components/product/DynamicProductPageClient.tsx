@@ -8,6 +8,11 @@ import { ProductBreadcrumb } from "@/components/product/ProductBreadcrumb";
 import { ProductDetailClient } from "@/components/product/ProductDetailClient";
 import { ProductReviews } from "@/components/product/ProductReviews";
 import { ProductSpecifications } from "@/components/product/ProductSpecifications";
+import {
+  RelatedProducts,
+  type RelatedProductItem,
+} from "@/components/product/RelatedProducts";
+import { recordCategoryInterest } from "@/lib/interest-tracker";
 import type {
   ProductDetail,
   ProductVariantCombination,
@@ -192,6 +197,9 @@ function mapApiProductToDetail(item: ApiPublicProduct): ProductDetail {
 
 export function DynamicProductPageClient({ slug }: { slug: string }) {
   const [product, setProduct] = useState<ProductDetail | null>(null);
+  const [relatedProducts, setRelatedProducts] = useState<RelatedProductItem[]>(
+    []
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -225,6 +233,9 @@ export function DynamicProductPageClient({ slug }: { slug: string }) {
         }
         const data = (await response.json()) as { product: ApiPublicProduct };
         const mapped = mapApiProductToDetail(data.product);
+        if (data.product.categorySlug) {
+          recordCategoryInterest(data.product.categorySlug);
+        }
         if (reviewsRes && reviewsRes.ok) {
           const revData = (await reviewsRes.json()) as {
             rating?: string;
@@ -246,6 +257,26 @@ export function DynamicProductPageClient({ slug }: { slug: string }) {
         setProduct(mapped);
         setNotFoundError(false);
         setFetchError(null);
+
+        // Non-blocking related products fetch (never delays main product display)
+        void fetch(
+          `${API_BASE_URL}/products/${encodeURIComponent(slug)}/related?limit=8`,
+          {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        )
+          .then(async (relRes) => {
+            if (!relRes.ok) return;
+            const relData = (await relRes.json()) as {
+              items?: RelatedProductItem[];
+            };
+            if (!controller.signal.aborted && Array.isArray(relData.items)) {
+              setRelatedProducts(relData.items);
+            }
+          })
+          .catch(() => undefined);
       } catch (err) {
         if ((err as { name?: string })?.name === "AbortError") return;
         setFetchError("Unable to load product details right now.");
@@ -371,6 +402,10 @@ export function DynamicProductPageClient({ slug }: { slug: string }) {
         ratingBreakdown={product.ratingBreakdown}
         reviews={product.reviews}
       />
+
+      {relatedProducts.length > 0 && (
+        <RelatedProducts products={relatedProducts} />
+      )}
     </>
   );
 }

@@ -471,6 +471,195 @@ export class MailService {
     );
   }
 
+  async sendCartRecoveryEmail(input: {
+    to: string;
+    firstName: string;
+    items: Array<{
+      title: string;
+      image: string | null;
+      qty: number;
+      priceText: string;
+    }>;
+    totalText: string;
+    cartUrl: string;
+    message: string;
+    promoCode?: string | null;
+  }): Promise<void> {
+    const safeName = escapeHtml(input.firstName || "there");
+    const safeMessage = escapeHtml(input.message);
+    const safeTotal = escapeHtml(input.totalText);
+    const safeUrl = escapeHtml(input.cartUrl);
+    const safePromo = input.promoCode
+      ? escapeHtml(input.promoCode.trim().toUpperCase())
+      : "";
+
+    const subject = safePromo
+      ? `Complete your cart & save with ${safePromo} — Icchey`
+      : `You left items in your cart — Icchey`;
+
+    const text = [
+      `Hi ${input.firstName || "there"},`,
+      ``,
+      input.message,
+      ``,
+      ...input.items.slice(0, 4).map((i) => `- ${i.title} × ${i.qty} (${i.priceText})`),
+      `Total: ${input.totalText}`,
+      safePromo ? `Promo Code: ${safePromo}` : "",
+      `Complete your order: ${input.cartUrl}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const rowsHtml = input.items
+      .slice(0, 4)
+      .map((item) => {
+        const safeTitle = escapeHtml(item.title);
+        const safeImg = item.image ? escapeHtml(item.image) : "";
+        return `
+          <tr>
+            <td style="padding:10px 0;border-bottom:1px solid #E7E5E4;">
+              <table style="width:100%;border-collapse:collapse;">
+                <tr>
+                  ${
+                    safeImg
+                      ? `<td style="width:60px;padding-right:12px;vertical-align:middle;"><img src="${safeImg}" alt="${safeTitle}" style="width:52px;height:52px;object-fit:cover;display:block;border:1px solid #E7E5E4;" /></td>`
+                      : ""
+                  }
+                  <td style="vertical-align:middle;">
+                    <div style="font-size:13px;font-weight:600;color:#0F172A;">${safeTitle}</div>
+                    <div style="font-size:12px;color:#6B7280;margin-top:2px;">Qty: ${item.qty}</div>
+                  </td>
+                  <td style="vertical-align:middle;text-align:right;font-size:13px;font-weight:600;color:#0F172A;white-space:nowrap;">
+                    ${escapeHtml(item.priceText)}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    const promoBlock = safePromo
+      ? `<div style="margin:18px 0;padding:12px 14px;background:#F5EEDB;border:1px solid #C8A24A;">
+           <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#0F172A;">Special Cart Discount</div>
+           <div style="font-size:18px;font-weight:600;letter-spacing:2px;color:#0F172A;margin-top:4px;font-variant-numeric:tabular-nums;">${safePromo}</div>
+         </div>`
+      : "";
+
+    const html = `
+      <div style="background:#FAF8F5;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#1F2937;">
+        <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E5E4;padding:32px;">
+          <div style="font-size:20px;font-weight:600;color:#0F172A;margin-bottom:4px;">Icchey</div>
+          <div style="height:2px;width:40px;background:#C8A24A;margin-bottom:24px;"></div>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 12px;color:#1F2937;">Hi ${safeName},</p>
+          <p style="font-size:14px;line-height:1.65;margin:0 0 18px;color:#4B5563;">${safeMessage}</p>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">${rowsHtml}</table>
+          <div style="text-align:right;font-size:14px;font-weight:600;color:#0F172A;margin-bottom:18px;">
+            Estimated Total: ${safeTotal}
+          </div>
+          ${promoBlock}
+          <a href="${safeUrl}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:600;padding:11px 22px;">
+            Return to Cart
+          </a>
+          <p style="font-size:11px;line-height:1.5;margin:24px 0 0;color:#6B7280;">
+            Items in your cart are not reserved and may sell out. — Icchey
+          </p>
+        </div>
+      </div>
+    `;
+
+    await this.dispatchEmail(input.to, subject, text, html, "cart-recovery");
+  }
+
+  async sendWishlistAlertEmail(input: {
+    to: string;
+    firstName: string;
+    kind: "PRICE_DROP" | "BACK_IN_STOCK";
+    productTitle: string;
+    productImage: string | null;
+    productUrl: string;
+    priceText: string;
+    oldPriceText?: string | null;
+  }): Promise<void> {
+    const safeName = escapeHtml(input.firstName || "there");
+    const safeTitle = escapeHtml(input.productTitle);
+    const safeUrl = escapeHtml(input.productUrl);
+    const safeImg = input.productImage ? escapeHtml(input.productImage) : "";
+    const safePrice = escapeHtml(input.priceText);
+    const safeOld = input.oldPriceText ? escapeHtml(input.oldPriceText) : "";
+
+    const isPriceDrop = input.kind === "PRICE_DROP";
+    const subject = isPriceDrop
+      ? `Price drop on ${input.productTitle} — Icchey`
+      : `Back in stock: ${input.productTitle} — Icchey`;
+    const heading = isPriceDrop
+      ? "A product on your wishlist just dropped in price!"
+      : "Good news — an item on your wishlist is back in stock!";
+
+    const text = [
+      `Hi ${input.firstName || "there"},`,
+      ``,
+      heading,
+      `${input.productTitle}`,
+      isPriceDrop && input.oldPriceText
+        ? `Now ${input.priceText} (was ${input.oldPriceText})`
+        : `Price: ${input.priceText}`,
+      `View product: ${input.productUrl}`,
+    ].join("\n");
+
+    const html = `
+      <div style="background:#FAF8F5;padding:32px 16px;font-family:Inter,Arial,sans-serif;color:#1F2937;">
+        <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E5E4;padding:32px;">
+          <div style="font-size:20px;font-weight:600;color:#0F172A;margin-bottom:4px;">Icchey</div>
+          <div style="height:2px;width:40px;background:#C8A24A;margin-bottom:24px;"></div>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 10px;color:#1F2937;">Hi ${safeName},</p>
+          <p style="font-size:14px;line-height:1.6;margin:0 0 18px;color:#4B5563;">${escapeHtml(heading)}</p>
+          <table style="width:100%;border-collapse:collapse;border:1px solid #E7E5E4;background:#FAF8F5;margin-bottom:20px;">
+            <tr>
+              <td style="padding:12px;">
+                <table style="width:100%;border-collapse:collapse;">
+                  <tr>
+                    ${
+                      safeImg
+                        ? `<td style="width:88px;padding-right:14px;vertical-align:top;"><img src="${safeImg}" alt="${safeTitle}" style="width:80px;height:68px;object-fit:cover;display:block;border:1px solid #E7E5E4;" /></td>`
+                        : ""
+                    }
+                    <td style="vertical-align:middle;">
+                      <div style="font-size:14px;font-weight:600;color:#0F172A;line-height:1.4;">${safeTitle}</div>
+                      <div style="margin-top:6px;font-variant-numeric:tabular-nums;">
+                        <span style="font-size:15px;font-weight:700;color:#0F172A;">${safePrice}</span>
+                        ${
+                          isPriceDrop && safeOld
+                            ? `<span style="font-size:12px;color:#6B7280;text-decoration:line-through;margin-left:8px;">${safeOld}</span>`
+                            : ""
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+          <a href="${safeUrl}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:600;padding:11px 22px;">
+            ${isPriceDrop ? "Grab This Deal" : "Order Now"}
+          </a>
+          <p style="font-size:11px;line-height:1.5;margin:24px 0 0;color:#6B7280;">
+            You received this alert because this item is in your Icchey wishlist.
+          </p>
+        </div>
+      </div>
+    `;
+
+    await this.dispatchEmail(
+      input.to,
+      subject,
+      text,
+      html,
+      isPriceDrop ? "wishlist-price-drop" : "wishlist-back-in-stock"
+    );
+  }
+
   private async dispatchEmail(
     to: string,
     subject: string,

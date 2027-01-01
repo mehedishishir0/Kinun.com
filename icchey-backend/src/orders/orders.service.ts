@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
+  IncompleteCheckoutStatus,
   NotificationType,
   OrderStatus,
   PaymentMethod,
@@ -18,6 +19,11 @@ import { BkashService } from "../ads/bkash.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { SettingsService } from "../settings/settings.service";
+import {
+  getCustomerRiskForCheckout,
+  getCustomerRiskMapForOrders,
+  type CustomerRiskSummary,
+} from "./customer-risk.util";
 import type { PlaceOrderDto } from "./dto/order.dto";
 
 export interface SafeOrderItem {
@@ -58,6 +64,7 @@ export interface SafeOrder {
   street: string;
   addressLabel: string;
   items: SafeOrderItem[];
+  customerRisk?: CustomerRiskSummary;
   createdAt: string;
   updatedAt: string;
 }
@@ -353,9 +360,20 @@ export class OrdersService {
     const paymentMethod: PaymentMethod =
       dto.paymentMethod === "BKASH" ? PaymentMethod.BKASH : PaymentMethod.COD;
     const settings = await this.settingsService.getPlatformSettings();
+    const customerRisk = await getCustomerRiskForCheckout(
+      this.prisma,
+      userId,
+      address.phone
+    );
+    if (paymentMethod === PaymentMethod.COD && customerRisk.codBlocked) {
+      throw new BadRequestException(
+        customerRisk.reason ||
+          "Cash on Delivery is disabled due to repeated cancelled or returned orders. Please pay via bKash."
+      );
+    }
     const needsCodAdvance =
       paymentMethod === PaymentMethod.COD &&
-      settings.requireCodDeliveryAdvance &&
+      (settings.requireCodDeliveryAdvance || customerRisk.requiresCodAdvance) &&
       preview.shippingFee > 0;
     const requiresBkash = paymentMethod === PaymentMethod.BKASH || needsCodAdvance;
 
@@ -464,6 +482,12 @@ export class OrdersService {
 
     // Direct COD completes immediately when advance delivery fee is not required
     if (!requiresBkash) {
+      this.markIncompleteCheckoutsRecovered({
+        userId,
+        sessionKey: dto.incompleteSessionKey,
+        phone: address.phone,
+        groupCode: createdGroup.group.groupCode,
+      });
       this.notifyNewOrders(
         userId,
         createdGroup.group.groupCode,
@@ -756,6 +780,11 @@ export class OrdersService {
       );
 
       if (finalized) {
+        this.markIncompleteCheckoutsRecovered({
+          userId,
+          phone: group.phone,
+          groupCode: group.groupCode,
+        });
         const paidOrders = await this.prisma.order.findMany({
           where: { orderGroupId: group.id },
           select: {
@@ -812,6 +841,41 @@ export class OrdersService {
       message: statusMessage || "bKash payment could not be completed.",
       groupCode: group.groupCode,
     };
+  }
+
+  private markIncompleteCheckoutsRecovered(params: {
+    userId: string;
+    sessionKey?: string;
+    phone?: string | null;
+    groupCode: string;
+  }): void {
+    const orFilters: Prisma.IncompleteCheckoutWhereInput[] = [
+      { userId: params.userId },
+    ];
+    if (params.sessionKey?.trim()) {
+      orFilters.push({ sessionKey: params.sessionKey.trim() });
+    }
+    if (params.phone?.trim()) {
+      orFilters.push({ phone: params.phone.trim() });
+    }
+
+    void this.prisma.incompleteCheckout
+      .updateMany({
+        where: {
+          status: {
+            in: [
+              IncompleteCheckoutStatus.OPEN,
+              IncompleteCheckoutStatus.CONTACTED,
+            ],
+          },
+          OR: orFilters,
+        },
+        data: {
+          status: IncompleteCheckoutStatus.RECOVERED,
+          convertedGroupCode: params.groupCode,
+        },
+      })
+      .catch(() => undefined);
   }
 
   private async markGroupFailedOrCancelled(
@@ -1000,7 +1064,14 @@ export class OrdersService {
       orderBy: { createdAt: "desc" },
       take: 250,
     });
-    return rows.map((r) => this.mapOrder(r));
+    const riskMap = await getCustomerRiskMapForOrders(
+      this.prisma,
+      rows.map((r) => ({ id: r.id, userId: r.userId, phone: r.customerPhone }))
+    );
+    return rows.map((r) => ({
+      ...this.mapOrder(r),
+      customerRisk: riskMap.get(r.id),
+    }));
   }
 
   async updateAdminOrderStatus(

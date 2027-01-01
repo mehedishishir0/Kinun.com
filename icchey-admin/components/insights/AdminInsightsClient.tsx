@@ -6,12 +6,18 @@ import {
   CheckCircle2,
   Eye,
   Mail,
+  PhoneCall,
   RefreshCw,
+  Search,
   Send,
+  ShoppingCart,
   Users,
   X,
 } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/api";
+import { AbandonedCartsPanel } from "./AbandonedCartsPanel";
+import { IncompleteCheckoutsPanel } from "./IncompleteCheckoutsPanel";
+import { SearchAnalyticsPanel } from "./SearchAnalyticsPanel";
 
 interface MostViewedProductItem {
   id: string;
@@ -45,7 +51,12 @@ interface InterestedCustomerItem {
   canFollowUp: boolean;
 }
 
-type ActiveTab = "products" | "customers";
+type ActiveTab =
+  | "products"
+  | "customers"
+  | "abandoned"
+  | "incomplete"
+  | "searches";
 type FollowUpChannel = "BOTH" | "EMAIL" | "IN_APP";
 
 function formatTaka(amount: number): string {
@@ -203,6 +214,11 @@ export function AdminInsightsClient() {
   };
 
   const totalViews = products.reduce((sum, p) => sum + p.viewCount, 0);
+  const totalTrackedCustomers = products.reduce(
+    (sum, p) => sum + p.interestedCustomers,
+    0
+  );
+  const hasActiveCustomerFilter = hideOrdered || minViews > 1;
 
   return (
     <div className="flex flex-col gap-5">
@@ -268,24 +284,24 @@ export function AdminInsightsClient() {
       </div>
 
       {/* Tabs + Filters */}
-      <div className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-3 border-b border-border pb-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setActiveTab("products")}
-            className={`inline-flex h-9 cursor-pointer items-center gap-2 border px-4 text-[13px] font-medium transition-colors ${
+            className={`inline-flex h-9 cursor-pointer items-center gap-2 border px-3.5 text-[13px] font-medium transition-colors ${
               activeTab === "products"
                 ? "border-primary bg-primary text-on-primary"
                 : "border-border bg-surface text-on-surface hover:border-primary"
             }`}
           >
             <Eye className="h-4 w-4" aria-hidden="true" />
-            Most Viewed Products
+            Most Viewed
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("customers")}
-            className={`inline-flex h-9 cursor-pointer items-center gap-2 border px-4 text-[13px] font-medium transition-colors ${
+            className={`inline-flex h-9 cursor-pointer items-center gap-2 border px-3.5 text-[13px] font-medium transition-colors ${
               activeTab === "customers"
                 ? "border-primary bg-primary text-on-primary"
                 : "border-border bg-surface text-on-surface hover:border-primary"
@@ -293,6 +309,42 @@ export function AdminInsightsClient() {
           >
             <Users className="h-4 w-4" aria-hidden="true" />
             Interested Customers
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("abandoned")}
+            className={`inline-flex h-9 cursor-pointer items-center gap-2 border px-3.5 text-[13px] font-medium transition-colors ${
+              activeTab === "abandoned"
+                ? "border-primary bg-primary text-on-primary"
+                : "border-border bg-surface text-on-surface hover:border-primary"
+            }`}
+          >
+            <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+            Abandoned Carts
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("incomplete")}
+            className={`inline-flex h-9 cursor-pointer items-center gap-2 border px-3.5 text-[13px] font-medium transition-colors ${
+              activeTab === "incomplete"
+                ? "border-primary bg-primary text-on-primary"
+                : "border-border bg-surface text-on-surface hover:border-primary"
+            }`}
+          >
+            <PhoneCall className="h-4 w-4" aria-hidden="true" />
+            Incomplete Checkouts
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("searches")}
+            className={`inline-flex h-9 cursor-pointer items-center gap-2 border px-3.5 text-[13px] font-medium transition-colors ${
+              activeTab === "searches"
+                ? "border-primary bg-primary text-on-primary"
+                : "border-border bg-surface text-on-surface hover:border-primary"
+            }`}
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+            Search Demand
           </button>
         </div>
 
@@ -331,7 +383,19 @@ export function AdminInsightsClient() {
         </div>
       )}
 
-      {/* Table Area */}
+      {/* Secondary Growth & Recovery Panels */}
+      {activeTab === "abandoned" && (
+        <AbandonedCartsPanel onToast={showToast} />
+      )}
+      {activeTab === "incomplete" && (
+        <IncompleteCheckoutsPanel onToast={showToast} />
+      )}
+      {activeTab === "searches" && (
+        <SearchAnalyticsPanel onToast={showToast} />
+      )}
+
+      {/* Table Area (Products & Interested Customers) */}
+      {(activeTab === "products" || activeTab === "customers") && (
       <div className="overflow-x-auto border border-border bg-surface shadow-card">
         {loading ? (
           <div className="p-10 text-center text-[13px] text-on-surface-muted">
@@ -401,9 +465,34 @@ export function AdminInsightsClient() {
             </table>
           )
         ) : customers.length === 0 ? (
-          <div className="p-10 text-center text-[13px] text-on-surface-muted">
-            No logged-in customer product views yet. Views appear here once
-            customers stay on a product page for a few seconds.
+          <div className="flex flex-col items-center gap-3 p-10 text-center text-[13px] text-on-surface-muted">
+            {totalTrackedCustomers > 0 && hasActiveCustomerFilter ? (
+              <>
+                <p>
+                  No customers match the current filter.{" "}
+                  {hideOrdered && minViews > 1
+                    ? "Customers who already ordered or have fewer views are currently hidden."
+                    : hideOrdered
+                      ? "Customers who already ordered these products are currently hidden."
+                      : `Only customers with ${minViews}+ views are currently shown.`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHideOrdered(false);
+                    setMinViews(1);
+                  }}
+                  className="inline-flex h-8 cursor-pointer items-center border border-border bg-surface px-3 text-[12px] font-medium text-primary transition-colors hover:border-primary"
+                >
+                  Show all tracked customers
+                </button>
+              </>
+            ) : (
+              <p>
+                No logged-in customer product views yet. Views appear here once
+                customers stay on a product page for a few seconds.
+              </p>
+            )}
           </div>
         ) : (
           <table className="w-full min-w-[740px] border-collapse text-left text-[13px]">
@@ -499,6 +588,7 @@ export function AdminInsightsClient() {
           </table>
         )}
       </div>
+      )}
 
       {/* Follow-Up Modal */}
       {selected && (
