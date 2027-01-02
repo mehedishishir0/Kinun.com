@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth/AuthContext";
 import { formatTaka, useCart } from "@/components/cart/CartContext";
+import { trackInitiateCheckout } from "@/lib/analytics";
 import { ApiError, apiRequest } from "@/lib/api";
 
 interface SavedAddress {
@@ -122,6 +123,24 @@ export function CheckoutPageClient() {
   const [promoError, setPromoError] = useState<string | null>(null);
   const [isAddressPickerOpen, setIsAddressPickerOpen] = useState(false);
   const checkoutSessionKeyRef = useRef<string>("");
+  const checkoutTrackedRef = useRef(false);
+
+  useEffect(() => {
+    if (!preview || preview.items.length === 0 || checkoutTrackedRef.current) {
+      return;
+    }
+    checkoutTrackedRef.current = true;
+    trackInitiateCheckout({
+      value: preview.totalPayable,
+      numItems: preview.selectedQuantity,
+      items: preview.items.map((item) => ({
+        id: item.productId,
+        name: item.title,
+        price: item.unitPrice,
+        quantity: item.quantity,
+      })),
+    });
+  }, [preview]);
 
   const getCheckoutSessionKey = useCallback((): string => {
     if (checkoutSessionKeyRef.current) return checkoutSessionKeyRef.current;

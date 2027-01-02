@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Check, Loader2, MapPin, Package } from "lucide-react";
 import { formatTaka } from "@/components/cart/CartContext";
+import { trackPurchase } from "@/lib/analytics";
 import { apiRequest } from "@/lib/api";
 
 interface ReceiptResponse {
@@ -52,6 +53,11 @@ export function OrderSuccessClient() {
         );
         if (!active) return;
         setReceipt(res);
+        trackPurchase({
+          orderCode: res.group.groupCode,
+          value: res.group.totalAmount,
+          numItems: res.orders.length,
+        });
       } catch {
         // leave basic confirmation visible
       } finally {

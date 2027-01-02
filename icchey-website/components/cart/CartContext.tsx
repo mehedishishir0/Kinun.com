@@ -11,6 +11,7 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthContext";
+import { parseTakaAmount, trackAddToCart } from "@/lib/analytics";
 import { ApiError, apiRequest } from "@/lib/api";
 import type { ProductDetail } from "@/types/marketplace";
 
@@ -290,6 +291,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
           }),
         });
         applyCartResponse(data);
+        trackAddToCart({
+          id: productId ?? product.slug,
+          name: product.title,
+          category: product.category,
+          price: parseTakaAmount(product.price),
+          quantity: Math.max(1, quantity),
+        });
         return true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {

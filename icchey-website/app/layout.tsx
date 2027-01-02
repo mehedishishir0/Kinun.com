@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { AnalyticsScripts } from "@/components/analytics/AnalyticsScripts";
 import { AuthProvider } from "@/components/auth/AuthContext";
 import { CartProvider } from "@/components/cart/CartContext";
 import { SITE_CONFIG } from "@/data/site";
@@ -110,6 +111,7 @@ export default function RootLayout({
         <AuthProvider>
           <CartProvider>{children}</CartProvider>
         </AuthProvider>
+        <AnalyticsScripts />
       </body>
     </html>
   );

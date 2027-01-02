@@ -113,7 +113,7 @@ export function Footer() {
         </div>
 
         <div className="mt-6 flex flex-col gap-2 border-t border-border pt-4 text-[13px] font-normal leading-[18px] text-on-surface-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>&copy; 2026 Icchey. All rights reserved.</p>
+          <p>&copy; 2027 Icchey. All rights reserved.</p>
           <p>Multi-Vendor Marketplace Platform</p>
         </div>
       </Container>

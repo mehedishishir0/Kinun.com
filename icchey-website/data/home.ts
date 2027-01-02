@@ -476,27 +476,27 @@ export const FOOTER_COLUMNS: FooterColumn[] = [
   {
     title: "Company",
     links: [
-      { label: "About Us", href: "#about" },
-      { label: "Contact Us", href: "#contact" },
-      { label: "Seller Registration", href: "#seller-registration" },
-      { label: "Official Stores", href: "#official-stores" },
+      { label: "About Us", href: "/about" },
+      { label: "Contact Us", href: "/contact" },
+      { label: "Seller Registration", href: "/sell" },
+      { label: "Official Stores", href: "/#official-stores" },
     ],
   },
   {
     title: "Customer Care",
     links: [
-      { label: "Help Center", href: "#help" },
-      { label: "Customer Support", href: "#support" },
-      { label: "Return & Refund Policy", href: "#returns" },
-      { label: "Track Your Order", href: "#track-order" },
+      { label: "Help Center", href: "/help" },
+      { label: "Customer Support", href: "/account/help" },
+      { label: "Return & Refund Policy", href: "/returns" },
+      { label: "Track Your Order", href: "/track-order" },
     ],
   },
   {
     title: "Legal",
     links: [
-      { label: "Privacy Policy", href: "#privacy" },
-      { label: "Terms & Conditions", href: "#terms" },
-      { label: "Buyer Protection", href: "#buyer-protection" },
+      { label: "Privacy Policy", href: "/privacy" },
+      { label: "Terms & Conditions", href: "/terms" },
+      { label: "Buyer Protection", href: "/buyer-protection" },
     ],
   },
 ];

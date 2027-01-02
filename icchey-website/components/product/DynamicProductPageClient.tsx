@@ -12,6 +12,7 @@ import {
   RelatedProducts,
   type RelatedProductItem,
 } from "@/components/product/RelatedProducts";
+import { parseTakaAmount, trackViewContent } from "@/lib/analytics";
 import { recordCategoryInterest } from "@/lib/interest-tracker";
 import type {
   ProductDetail,
@@ -257,6 +258,12 @@ export function DynamicProductPageClient({ slug }: { slug: string }) {
         setProduct(mapped);
         setNotFoundError(false);
         setFetchError(null);
+        trackViewContent({
+          id: data.product.id || slug,
+          name: mapped.title,
+          category: mapped.category,
+          price: parseTakaAmount(mapped.price),
+        });
 
         // Non-blocking related products fetch (never delays main product display)
         void fetch(
